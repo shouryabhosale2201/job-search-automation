@@ -1,0 +1,19 @@
+# Virtual environments & Python caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets & personal data (NEVER commit to a public repo)
+.env
+data/experience_bank.md
+shourya-bhosale-cv.docx
+*.docx
+
+# Generated daily outputs (uploaded as GitHub Actions Artifacts instead)
+output/
+
+# OS & logs
+.DS_Store
+*.log

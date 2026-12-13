@@ -1,0 +1,9 @@
+[project]
+name = "job-tailor-bot"
+version = "0.1.0"
+description = "Daily ATS job discovery and 1-by-1 tailored single-page A4 DOCX resume pipeline"
+requires-python = ">=3.9"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

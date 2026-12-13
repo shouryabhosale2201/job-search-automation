@@ -1,0 +1,155 @@
+# Target companies using public ATS JSON APIs (all 29 slugs verified live)
+# Supported ats values: greenhouse | lever | ashby
+#
+# Endpoints used by src/fetch_jobs.py:
+#   greenhouse: https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true
+#   lever:      https://api.lever.co/v0/postings/{slug}?mode=json
+#   ashby:      https://api.ashbyhq.com/posting-api/job-board/{slug}
+
+companies:
+  # --- Greenhouse (13) ---
+  - name: Databricks
+    ats: greenhouse
+    slug: databricks
+    region_hint: Bengaluru / India
+  - name: Stripe
+    ats: greenhouse
+    slug: stripe
+    region_hint: Bengaluru / Remote
+  - name: Cloudflare
+    ats: greenhouse
+    slug: cloudflare
+    region_hint: Bengaluru / Pune / Remote
+  - name: MongoDB
+    ats: greenhouse
+    slug: mongodb
+    region_hint: Bengaluru / India / Remote
+  - name: Coinbase
+    ats: greenhouse
+    slug: coinbase
+    region_hint: Remote India
+  - name: Rubrik
+    ats: greenhouse
+    slug: rubrik
+    region_hint: Bengaluru / Pune
+  - name: GitLab
+    ats: greenhouse
+    slug: gitlab
+    region_hint: Global Remote
+  - name: Figma
+    ats: greenhouse
+    slug: figma
+    region_hint: Bengaluru / Remote
+  - name: Twilio
+    ats: greenhouse
+    slug: twilio
+    region_hint: Bengaluru / Remote
+  - name: Addepar
+    ats: greenhouse
+    slug: addepar1
+    region_hint: Pune / India
+  - name: Together AI
+    ats: greenhouse
+    slug: togetherai
+    region_hint: Remote / AI
+  - name: Vercel
+    ats: greenhouse
+    slug: vercel
+    region_hint: Remote
+  - name: DeepIntent
+    ats: greenhouse
+    slug: deepintent
+    region_hint: Pune / India
+
+  # --- Lever (6) ---
+  - name: Paytm
+    ats: lever
+    slug: paytm
+    region_hint: India / Bengaluru / Noida
+  - name: GoHighLevel
+    ats: lever
+    slug: gohighlevel
+    region_hint: Remote India
+  - name: Meesho
+    ats: lever
+    slug: meesho
+    region_hint: Bengaluru
+  - name: Hevo Data
+    ats: lever
+    slug: hevodata
+    region_hint: Bengaluru / Remote
+  - name: Zeta
+    ats: lever
+    slug: zeta
+    region_hint: Bengaluru / Hyderabad
+  - name: CRED
+    ats: lever
+    slug: cred
+    region_hint: Bengaluru
+
+  # --- Ashby (10) ---
+  - name: Notion
+    ats: ashby
+    slug: notion
+    region_hint: Hyderabad / Remote
+  - name: Cohere
+    ats: ashby
+    slug: cohere
+    region_hint: Remote / AI
+  - name: LangChain
+    ats: ashby
+    slug: langchain
+    region_hint: Remote / AI
+  - name: ElevenLabs
+    ats: ashby
+    slug: elevenlabs
+    region_hint: Global Remote
+  - name: Supabase
+    ats: ashby
+    slug: supabase
+    region_hint: Global Remote
+  - name: Render
+    ats: ashby
+    slug: render
+    region_hint: Remote
+  - name: Sentry
+    ats: ashby
+    slug: sentry
+    region_hint: Remote
+  - name: Linear
+    ats: ashby
+    slug: linear
+    region_hint: Global Remote
+  - name: PostHog
+    ats: ashby
+    slug: posthog
+    region_hint: Global Remote
+  - name: Zapier
+    ats: ashby
+    slug: zapier
+    region_hint: Remote India / Global
+
+# Core stack weighted during job ranking (aligned with shourya-bhosale-cv.docx + target stack)
+core_stack:
+  Node.js: 3.5
+  Python: 3.5
+  JavaScript: 2.5
+  TypeScript: 2.0
+  React: 2.5
+  Express.js: 2.0
+  PostgreSQL: 2.5
+  MongoDB: 2.0
+  AWS: 2.5
+  Docker: 2.0
+  Kubernetes: 2.0
+  CI/CD: 2.0
+  MCP: 4.0
+  AI Agents: 4.0
+  Playwright: 1.5
+  Java: 1.5
+  C++: 1.0
+
+# Filtering defaults (can also be overridden via environment variables)
+filters:
+  max_age_hours: 48
+  max_jobs: 5

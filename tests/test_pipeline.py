@@ -1,0 +1,214 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from docx import Document
+from docx.oxml.ns import qn
+
+from src.fetch_jobs import (
+    filter_and_rank_jobs,
+    load_companies_config,
+    matches_experience,
+    matches_location,
+    matches_role,
+)
+from src.main import _build_offline_sample_jobs, run_pipeline
+from src.models import JobPosting
+from src.render_docx import (
+    A4_HEIGHT_IN,
+    A4_WIDTH_IN,
+    BODY_FONT_PT,
+    COLOR_BORDER_HEX,
+    COLOR_LINK_HEX,
+    FONT_NAME,
+    MARGIN_BOTTOM_IN,
+    MARGIN_LEFT_IN,
+    MARGIN_RIGHT_IN,
+    MARGIN_TOP_IN,
+    MAX_PAGE_FILL_RATIO,
+    NAME_FONT_PT,
+    RIGHT_TAB_STOP_IN,
+    SECTION_HEADER_PT,
+    select_optimal_spacing,
+)
+from src.tailor import load_candidate_profile, tailor_resume_for_job
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_companies_yaml_seeded_across_all_ats() -> None:
+    companies, core_stack, filters = load_companies_config(ROOT / "config" / "companies.yaml")
+    assert 25 <= len(companies) <= 30
+    ats_types = {c["ats"] for c in companies}
+    assert ats_types == {"greenhouse", "lever", "ashby"}
+    assert "MCP" in core_stack and "AI Agents" in core_stack
+    assert filters.get("max_age_hours") == 48
+
+
+def test_job_filters_and_deduplication() -> None:
+    assert matches_role("Software Engineer")
+    assert matches_role("Backend Software Engineer")
+    assert matches_role("Full-Stack Engineer")
+    assert matches_role("Applied AI Engineer")
+    assert not matches_role("Account Executive")
+    assert not matches_role("iOS Mobile Engineer")
+
+    assert matches_location("Bengaluru, India")
+    assert matches_location("Pune, India")
+    assert matches_location("Remote (Global)")
+    assert matches_location("Remote - India")
+    assert not matches_location("Remote - United States")
+    assert not matches_location("Remote - US")
+    assert not matches_location("Remote, Israel")
+    assert not matches_location("Remote (UK)")
+    assert not matches_location("San Francisco, CA")
+
+    assert matches_experience("Software Engineer", "Looking for 1-3 years of experience in Node.js.")
+    assert not matches_experience("Staff Software Engineer", "2+ years of experience.")
+    assert not matches_experience("Engineering Manager", "Manage backend teams.")
+    assert not matches_experience("Software Engineer", "Requires 6+ years of professional experience.")
+
+    sample_jobs = _build_offline_sample_jobs()
+    selected = filter_and_rank_jobs(sample_jobs, seen_ids={}, max_age_hours=48, max_jobs=5)
+    ids = [j.job_id for j in selected]
+    # Excluded: Staff (demo-staff-excluded-004) and >48h stale (demo-stale-005)
+    assert len(selected) == 3
+    assert "greenhouse:databricks:demo-staff-excluded-004" not in ids
+    assert "lever:hevodata:demo-stale-005" not in ids
+
+    # Deduplication skips already-seen job IDs
+    deduped = filter_and_rank_jobs(sample_jobs, seen_ids={ids[0]: {"title": "seen"}}, max_age_hours=48, max_jobs=5)
+    assert ids[0] not in [j.job_id for j in deduped]
+    assert len(deduped) == 2
+
+
+def _resolve_bank_path() -> Path:
+    real_bank = ROOT / "data" / "experience_bank.md"
+    return real_bank if real_bank.exists() else (ROOT / "data" / "experience_bank.example.md")
+
+
+def test_auto_tighten_spacing_on_verbose_resume() -> None:
+    profile = load_candidate_profile(_resolve_bank_path())
+    job = _build_offline_sample_jobs()[0]
+    tailored = tailor_resume_for_job(profile, job, provider="mock")
+
+    # Artificially inflate current role bullets to push height slightly past 97%
+    verbose_current = [(b + " " + b[:110]) for b in tailored.experience.current_role_bullets]
+    verbose_tailored = tailored.model_copy(
+        update={
+            "experience": tailored.experience.model_copy(
+                update={"current_role_bullets": verbose_current}
+            )
+        }
+    )
+    spacing, fill_ratio = select_optimal_spacing(profile, verbose_tailored)
+    assert spacing.scale < 1.0
+    assert fill_ratio <= MAX_PAGE_FILL_RATIO
+
+
+def test_end_to_end_mock_pipeline_and_docx_formatting(tmp_path: Path) -> None:
+    # Copy config/data/state into an isolated temp root so repo state stays clean
+    for sub in ("config", "data", "state"):
+        target = tmp_path / sub
+        target.mkdir(parents=True, exist_ok=True)
+        for src_file in (ROOT / sub).iterdir():
+            if src_file.is_file():
+                target.joinpath(src_file.name).write_bytes(src_file.read_bytes())
+
+    profile = load_candidate_profile(_resolve_bank_path())
+    results = run_pipeline(
+        root_dir=tmp_path,
+        max_jobs=2,
+        provider="mock",
+        run_date="2026-12-13",
+        use_fixtures=True,
+        update_state=True,
+    )
+    assert len(results) == 2
+
+    digest_file = tmp_path / "output" / "2026-12-13" / "digest.md"
+    assert digest_file.exists()
+    digest_text = digest_file.read_text(encoding="utf-8")
+    assert "| Role | Company | Location | Direct Apply Link | Tailored Fit Note | Omitted Gaps | Resume Filename |" in digest_text
+
+    expected_prefix = f"{profile.name.lower().replace(' ', '-')}-cv-"
+    for item in results:
+        docx_path = Path(item.docx_path)
+        assert docx_path.exists()
+        assert docx_path.name.startswith(expected_prefix)
+        assert item.estimated_fill_ratio <= MAX_PAGE_FILL_RATIO
+
+        doc = Document(str(docx_path))
+        sec = doc.sections[0]
+
+        # 1. Exact A4 dimensions and margins
+        assert abs(sec.page_width.inches - A4_WIDTH_IN) < 0.02
+        assert abs(sec.page_height.inches - A4_HEIGHT_IN) < 0.02
+        assert abs(sec.top_margin.inches - MARGIN_TOP_IN) < 0.01
+        assert abs(sec.bottom_margin.inches - MARGIN_BOTTOM_IN) < 0.01
+        assert abs(sec.left_margin.inches - MARGIN_LEFT_IN) < 0.01
+        assert abs(sec.right_margin.inches - MARGIN_RIGHT_IN) < 0.01
+
+        # 2. Name paragraph: 13.5pt bold Georgia
+        p_name = doc.paragraphs[0]
+        assert p_name.runs[0].font.name == FONT_NAME
+        assert abs(p_name.runs[0].font.size.pt - NAME_FONT_PT) < 0.05
+        assert p_name.runs[0].bold is True
+
+        # 3. ATS-safe 2 separate contact paragraphs, zero soft line breaks, clickable #072666 hyperlinks
+        p_c1 = doc.paragraphs[1]
+        p_c2 = doc.paragraphs[2]
+        assert p_c1._p.findall(f".//{qn('w:br')}") == []
+        assert p_c2._p.findall(f".//{qn('w:br')}") == []
+        c1_links = p_c1._p.findall(f".//{qn('w:hyperlink')}")
+        c2_links = p_c2._p.findall(f".//{qn('w:hyperlink')}")
+        assert len(c1_links) >= 1  # mailto email link
+        assert len(c2_links) >= 2  # linkedin + github (+ portfolio)
+        for hl in c1_links + c2_links:
+            color_el = hl.find(f".//{qn('w:color')}")
+            assert color_el is not None
+            assert color_el.get(qn("w:val")).upper() == COLOR_LINK_HEX
+
+        # 4. Section headers: 9.0pt bold uppercase with #1F2937 bottom border
+        header_paras = [
+            p for p in doc.paragraphs
+            if p.text.strip() in {"SUMMARY", "EDUCATION", "EXPERIENCE", "SKILLS", "PROJECTS", "ACHIEVEMENTS"}
+        ]
+        assert len(header_paras) == 6
+        for hp in header_paras:
+            assert abs(hp.runs[0].font.size.pt - SECTION_HEADER_PT) < 0.05
+            assert hp.runs[0].bold is True
+            bdr = hp._p.find(f".//{qn('w:pBdr')}/{qn('w:bottom')}")
+            assert bdr is not None
+            assert bdr.get(qn("w:color")).upper() == COLOR_BORDER_HEX
+
+        # 5. Right-aligned tab stops at 7.47" for dates and GPA
+        tab_stops_found = [
+            ts.position.inches
+            for p in doc.paragraphs
+            for ts in p.paragraph_format.tab_stops
+        ]
+        assert len(tab_stops_found) >= 5  # 2 edu dates + 1 GPA + 2 role dates
+        for pos in tab_stops_found:
+            assert abs(pos - RIGHT_TAB_STOP_IN) < 0.02
+
+        # 6. Body & bullets use Georgia 8.68pt (OOXML quantizes w:sz to half-points -> 17 half-pts = 8.5pt)
+        bullet_paras = [p for p in doc.paragraphs if p.text.startswith("• ")]
+        expected_bullets = 5 + 4 + sum(len(p.bullets) for p in item.tailored.projects) + 2
+        assert len(bullet_paras) == expected_bullets
+        for bp in bullet_paras:
+            assert bp.runs[1].font.name == FONT_NAME
+            assert abs(bp.runs[1].font.size.pt - BODY_FONT_PT) <= 0.25
+
+        # 7. Verified profile facts from experience bank appear verbatim in rendered DOCX
+        full_text = "\n".join(p.text for p in doc.paragraphs)
+        for expected in (
+            profile.name,
+            profile.email,
+            profile.phone,
+            profile.education[0].institution,
+            profile.roles["current_role"].company,
+            next(iter(profile.projects.values())).name,
+        ):
+            assert expected in full_text

@@ -12,9 +12,12 @@ job-tailor-bot/
 ├── state/seen_jobs.json               # Persistent deduplication ledger
 ├── src/
 │   ├── models.py                      # Pydantic schemas for ATS postings & structured LLM output
-│   ├── fetch_jobs.py                  # Concurrent ATS fetcher, 0-3 YOE/India/Remote filter, stack scorer
-│   ├── tailor.py                      # 1-by-1 isolated Gemini/Anthropic structured tailoring (zero fabrication)
+│   ├── fetch_jobs.py                  # Concurrent ATS fetcher, 0-3 YOE/India/Remote filter, hybrid scorer
+│   ├── semantic_ranker.py             # Hybrid semantic JD ranker (Gemini embeddings + TF-IDF fallback)
+│   ├── tailor.py                      # 1-by-1 isolated Gemini/Anthropic structured tailoring + audit retry
+│   ├── verify.py                      # Deterministic zero-fabrication audit gate (tools + metrics)
 │   ├── render_docx.py                 # Deterministic A4 Georgia DOCX renderer with auto single-page fitter
+│   ├── pdf_export.py                  # LibreOffice headless PDF converter & verified 1-page gate
 │   ├── notify.py                      # Optional Telegram Bot & Slack Webhook notifications
 │   └── main.py                        # Pipeline orchestrator & digest.md writer
 └── output/YYYY-MM-DD/                 # Generated .docx files + digest.md (gitignored; uploaded as artifact)

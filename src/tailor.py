@@ -20,6 +20,7 @@ from src.models import (
     TailoredProject,
     TailoredResume,
 )
+from src.verify import AuditReport, audit_tailored_resume
 
 logger = logging.getLogger(__name__)
 
@@ -150,10 +151,24 @@ def load_candidate_profile(bank_path: Path) -> CandidateProfile:
     )
 
 
-def _build_user_prompt(profile: CandidateProfile, job: JobPosting) -> str:
+def _build_user_prompt(
+    profile: CandidateProfile,
+    job: JobPosting,
+    audit_feedback: Optional[List[str]] = None,
+) -> str:
     """Construct a completely self-contained single-job tailoring prompt."""
     project_ids = ", ".join(profile.projects.keys())
     jd_excerpt = job.description[:12000]
+    feedback_block = ""
+    if audit_feedback:
+        bullets = "\n".join(f"- {v}" for v in audit_feedback)
+        feedback_block = (
+            "\n\n=== ZERO-FABRICATION AUDIT VIOLATIONS TO FIX (CRITICAL) ===\n"
+            "Your previous draft failed automated verification for these unverified claims:\n"
+            f"{bullets}\n"
+            "Remove EVERY flagged tool/metric from summary, skills, experience, and projects, "
+            "and move any missing JD requirements into `omitted_gaps` instead.\n"
+        )
     return (
         f"=== VERIFIED EXPERIENCE BANK (SOLE SOURCE OF TRUTH) ===\n"
         f"{profile.raw_bank_markdown}\n\n"
@@ -169,6 +184,7 @@ def _build_user_prompt(profile: CandidateProfile, job: JobPosting) -> str:
         f"Tailor the resume specifically for this ONE role. Remember: ZERO fabrication, "
         f"exact 4 skill rows, exact 5 bullets for current_role, exact 4 bullets for internship_role, "
         f"and exact 2 best-fit verified projects."
+        f"{feedback_block}"
     )
 
 
@@ -442,6 +458,7 @@ def tailor_resume_for_job(
     job: JobPosting,
     provider: Optional[str] = None,
     model_name: Optional[str] = None,
+    audit_feedback: Optional[List[str]] = None,
 ) -> TailoredResume:
     """
     Make ONE isolated, stateless LLM call for a single JobPosting and return a
@@ -453,12 +470,69 @@ def tailor_resume_for_job(
     if chosen_provider == "mock":
         raw_result = _mock_tailor(profile, job)
     elif chosen_provider == "gemini":
-        prompt = _build_user_prompt(profile, job)
+        prompt = _build_user_prompt(profile, job, audit_feedback=audit_feedback)
         raw_result = _call_gemini(prompt, model_name=model_name)
     elif chosen_provider == "anthropic":
-        prompt = _build_user_prompt(profile, job)
+        prompt = _build_user_prompt(profile, job, audit_feedback=audit_feedback)
         raw_result = _call_anthropic(prompt, model_name=model_name)
     else:
         raise ValueError(f"Unsupported LLM_PROVIDER '{chosen_provider}'. Expected 'gemini', 'anthropic', or 'mock'.")
 
     return _validate_against_profile(raw_result, profile)
+
+
+def tailor_and_verify_resume(
+    profile: CandidateProfile,
+    job: JobPosting,
+    provider: Optional[str] = None,
+    model_name: Optional[str] = None,
+    max_audit_retries: int = 1,
+) -> Tuple[TailoredResume, AuditReport]:
+    """
+    Tailor a resume in isolation and enforce the deterministic zero-fabrication audit gate.
+    If any unverified tool or metric is detected, automatically retries with exact violation feedback.
+    """
+    chosen_provider = (provider or os.getenv("LLM_PROVIDER", "gemini")).strip().lower()
+    feedback: Optional[List[str]] = None
+    last_tailored: Optional[TailoredResume] = None
+    last_report: Optional[AuditReport] = None
+
+    attempts = 1 if chosen_provider == "mock" else (1 + max(0, max_audit_retries))
+    for attempt in range(attempts):
+        tailored = tailor_resume_for_job(
+            profile=profile,
+            job=job,
+            provider=chosen_provider,
+            model_name=model_name,
+            audit_feedback=feedback,
+        )
+        report = audit_tailored_resume(tailored, profile, target_company=job.company)
+        report = report.model_copy(update={"retries_used": attempt})
+        last_tailored = tailored
+        last_report = report
+
+        if report.passed:
+            if attempt > 0:
+                logger.info(
+                    "Zero-fabrication audit PASSED for %s — %s after %d retry.",
+                    job.company,
+                    job.title,
+                    attempt,
+                )
+            else:
+                logger.info("Zero-fabrication audit PASSED for %s — %s.", job.company, job.title)
+            return tailored, report
+
+        logger.warning(
+            "Zero-fabrication audit found %d violation(s) for %s — %s (attempt %d/%d): %s",
+            len(report.violations),
+            job.company,
+            job.title,
+            attempt + 1,
+            attempts,
+            "; ".join(report.violations),
+        )
+        feedback = report.violations
+
+    assert last_tailored is not None and last_report is not None
+    return last_tailored, last_report

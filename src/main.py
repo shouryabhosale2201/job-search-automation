@@ -19,8 +19,8 @@ from src.fetch_jobs import (
 )
 from src.models import JobPosting, ProcessedJobResult
 from src.notify import send_notifications
-from src.render_docx import render_for_job
-from src.tailor import load_candidate_profile, tailor_resume_for_job
+from src.render_docx import render_and_export_for_job
+from src.tailor import load_candidate_profile, tailor_and_verify_resume
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -51,16 +51,30 @@ def write_digest_markdown(
     ]
 
     if not results:
-        lines.append("_No new matching 0–3 YOE software engineering jobs were found in the last 48 hours._")
+        lines.append("_No new matching 0–3 YOE software engineering jobs were found in this window._")
     else:
         lines.extend(
             [
-                "| Role | Company | Location | Direct Apply Link | Tailored Fit Note | Omitted Gaps | Resume Filename |",
-                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+                "| Role | Company | Location | Direct Apply Link | Tailored Fit Note | Omitted Gaps | Resume Filename | Verification |",
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
             ]
         )
         for item in results:
             gaps_str = ", ".join(item.tailored.omitted_gaps) if item.tailored.omitted_gaps else "None"
+            files_cell = f"`{item.docx_filename}`"
+            if item.pdf_filename:
+                files_cell += f" / `{item.pdf_filename}`"
+
+            audit_tag = "Audit: PASS" if item.audit_passed else f"Audit: WARN ({len(item.audit_violations)})"
+            if item.audit_passed and item.audit_retries > 0:
+                audit_tag += f" ({item.audit_retries} retry)"
+            ver_parts = [audit_tag]
+            if item.pdf_pages is not None:
+                ver_parts.append(f"PDF: {item.pdf_pages}p")
+            if item.job.semantic_method:
+                ver_parts.append(f"Sem: {item.job.semantic_score:.2f} ({item.job.semantic_method})")
+            ver_cell = " · ".join(ver_parts)
+
             row = (
                 f"| {_escape_md_cell(item.job.title)} "
                 f"| {_escape_md_cell(item.job.company)} "
@@ -68,7 +82,8 @@ def write_digest_markdown(
                 f"| [Apply]({item.job.url}) "
                 f"| {_escape_md_cell(item.tailored.fit_note)} "
                 f"| {_escape_md_cell(gaps_str)} "
-                f"| `{item.docx_filename}` |"
+                f"| {files_cell} "
+                f"| {_escape_md_cell(ver_cell)} |"
             )
             lines.append(row)
 
@@ -182,6 +197,7 @@ def run_pipeline(
     profile = load_candidate_profile(bank_path)
     logger.info("Loaded verified experience bank for %s (%d projects).", profile.name, len(profile.projects))
 
+    allow_semantic_api = effective_provider != "mock"
     if use_fixtures:
         _, core_stack, filters = load_companies_config(config_path)
         state = load_seen_jobs(state_path)
@@ -195,6 +211,8 @@ def run_pipeline(
             core_stack=core_stack,
             max_age_hours=effective_max_age,
             max_jobs=effective_max_jobs,
+            profile_text=profile.raw_bank_markdown,
+            allow_semantic_api=allow_semantic_api,
         )
     else:
         selected_jobs = fetch_and_select_jobs(
@@ -202,21 +220,32 @@ def run_pipeline(
             state_path=state_path,
             max_jobs=max_jobs,
             max_age_hours=max_age_hours,
+            profile_text=profile.raw_bank_markdown,
+            allow_semantic_api=allow_semantic_api,
         )
 
     results: List[ProcessedJobResult] = []
     succeeded_jobs: List[JobPosting] = []
 
-    # 1-by-1 isolated tailoring & deterministic single-page rendering loop
+    # 1-by-1 isolated tailoring -> deterministic zero-fabrication audit -> DOCX + verified 1-page PDF
     for idx, job in enumerate(selected_jobs, 1):
-        logger.info("[%d/%d] Processing %s — %s (%s)", idx, len(selected_jobs), job.company, job.title, job.location)
+        logger.info(
+            "[%d/%d] Processing %s — %s (%s) [score=%.2f, sem=%.2f]",
+            idx,
+            len(selected_jobs),
+            job.company,
+            job.title,
+            job.location,
+            job.score,
+            job.semantic_score,
+        )
         try:
-            tailored = tailor_resume_for_job(
+            tailored, audit_report = tailor_and_verify_resume(
                 profile=profile,
                 job=job,
                 provider=effective_provider,
             )
-            docx_path, fill_ratio, spacing_scale = render_for_job(
+            docx_path, fill_ratio, spacing_scale, pdf_path, pdf_pages = render_and_export_for_job(
                 profile=profile,
                 job=job,
                 tailored=tailored,
@@ -228,8 +257,14 @@ def run_pipeline(
                     tailored=tailored,
                     docx_filename=docx_path.name,
                     docx_path=str(docx_path),
+                    pdf_filename=pdf_path.name if pdf_path else None,
+                    pdf_path=str(pdf_path) if pdf_path else None,
+                    pdf_pages=pdf_pages,
                     estimated_fill_ratio=fill_ratio,
                     spacing_scale=spacing_scale,
+                    audit_passed=audit_report.passed,
+                    audit_retries=audit_report.retries_used,
+                    audit_violations=audit_report.violations,
                 )
             )
             succeeded_jobs.append(job)

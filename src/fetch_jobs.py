@@ -15,6 +15,7 @@ import yaml
 from bs4 import BeautifulSoup
 
 from src.models import JobPosting
+from src.semantic_ranker import compute_semantic_similarities
 
 logger = logging.getLogger(__name__)
 
@@ -436,8 +437,10 @@ def filter_and_rank_jobs(
     max_age_hours: int = 48,
     max_jobs: int = 5,
     now_utc: Optional[datetime] = None,
+    profile_text: Optional[str] = None,
+    allow_semantic_api: bool = True,
 ) -> List[JobPosting]:
-    """Filter by freshness, role, location, experience, deduplicate, score, and return top N."""
+    """Filter by freshness, role, location, experience, deduplicate, hybrid-rank (keyword + semantic), and return top N."""
     now = now_utc or datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=max_age_hours)
 
@@ -461,8 +464,32 @@ def filter_and_rank_jobs(
         candidates.append(ranked_job)
         local_seen.add(job.job_id)
 
+    # Pre-sort by keyword score and keep top 40 before semantic embedding pass (keeps API calls fast & cheap)
     candidates.sort(key=lambda j: (j.score, j.published_at), reverse=True)
-    return candidates[:max_jobs]
+    shortlist = candidates[:40]
+
+    if profile_text and shortlist:
+        sims, method = compute_semantic_similarities(
+            profile_text=profile_text,
+            jobs=shortlist,
+            allow_api=allow_semantic_api,
+        )
+        blended: List[JobPosting] = []
+        for job, sim in zip(shortlist, sims):
+            hybrid_score = round(job.score + (sim * 15.0), 2)
+            blended.append(
+                job.model_copy(
+                    update={
+                        "score": hybrid_score,
+                        "semantic_score": round(sim, 3),
+                        "semantic_method": method,
+                    }
+                )
+            )
+        blended.sort(key=lambda j: (j.score, j.published_at), reverse=True)
+        return blended[:max_jobs]
+
+    return shortlist[:max_jobs]
 
 
 def fetch_and_select_jobs(
@@ -471,8 +498,10 @@ def fetch_and_select_jobs(
     max_jobs: Optional[int] = None,
     max_age_hours: Optional[int] = None,
     max_workers: int = 8,
+    profile_text: Optional[str] = None,
+    allow_semantic_api: bool = True,
 ) -> List[JobPosting]:
-    """End-to-end ATS fetch, filter, score, deduplicate, and select top jobs."""
+    """End-to-end ATS fetch, filter, hybrid score, deduplicate, and select top jobs."""
     companies, core_stack, filters = load_companies_config(config_path)
     effective_max_jobs = int(
         max_jobs
@@ -504,6 +533,8 @@ def fetch_and_select_jobs(
         core_stack=core_stack,
         max_age_hours=effective_max_age,
         max_jobs=effective_max_jobs,
+        profile_text=profile_text,
+        allow_semantic_api=allow_semantic_api,
     )
     logger.info(
         "Selected %d top jobs (from %d total fetched, window=%dh, limit=%d).",

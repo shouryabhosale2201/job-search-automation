@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from docx import Document
 from docx.oxml.ns import qn
@@ -15,6 +16,7 @@ from src.fetch_jobs import (
 )
 from src.main import _build_offline_sample_jobs, run_pipeline
 from src.models import JobPosting
+from src.pdf_export import get_pdf_page_count
 from src.render_docx import (
     A4_HEIGHT_IN,
     A4_WIDTH_IN,
@@ -30,9 +32,12 @@ from src.render_docx import (
     NAME_FONT_PT,
     RIGHT_TAB_STOP_IN,
     SECTION_HEADER_PT,
+    render_and_export_for_job,
     select_optimal_spacing,
 )
-from src.tailor import load_candidate_profile, tailor_resume_for_job
+from src.semantic_ranker import compute_tfidf_similarities
+from src.tailor import load_candidate_profile, tailor_and_verify_resume, tailor_resume_for_job
+from src.verify import audit_tailored_resume
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -212,3 +217,115 @@ def test_end_to_end_mock_pipeline_and_docx_formatting(tmp_path: Path) -> None:
             next(iter(profile.projects.values())).name,
         ):
             assert expected in full_text
+
+
+def test_zero_fabrication_audit_gate_and_retry() -> None:
+    profile = load_candidate_profile(_resolve_bank_path())
+    job = _build_offline_sample_jobs()[0]
+    clean = tailor_resume_for_job(profile, job, provider="mock")
+
+    # 1. Clean grounded resume passes with zero violations
+    clean_report = audit_tailored_resume(clean, profile, target_company=job.company)
+    assert clean_report.passed is True
+    assert clean_report.violations == []
+
+    # 2. Fabricated tool + fabricated percentage + fabricated scale metric are caught deterministically
+    hallucinated_bullets = list(clean.experience.current_role_bullets)
+    hallucinated_bullets[0] = (
+        "Built Kafka event streaming in Rust serving 250,000 concurrent users and cutting latency by 47%."
+    )
+    bad = clean.model_copy(
+        update={
+            "experience": clean.experience.model_copy(
+                update={"current_role_bullets": hallucinated_bullets}
+            )
+        }
+    )
+    bad_report = audit_tailored_resume(bad, profile, target_company=job.company)
+    assert bad_report.passed is False
+    assert "Rust" in bad_report.unverified_tools
+    assert "Kafka" in bad_report.unverified_tools
+    assert "47%" in bad_report.unverified_metrics
+    assert "250000" in bad_report.unverified_metrics
+
+    # 3. tailor_and_verify_resume retries once with violation feedback and succeeds on retry
+    calls = []
+
+    def fake_tailor(profile, job, provider=None, model_name=None, audit_feedback=None):
+        calls.append(audit_feedback)
+        return bad if len(calls) == 1 else clean
+
+    with patch("src.tailor.tailor_resume_for_job", side_effect=fake_tailor):
+        final_res, final_report = tailor_and_verify_resume(
+            profile, job, provider="gemini", max_audit_retries=1
+        )
+    assert len(calls) == 2
+    assert calls[0] is None
+    assert calls[1] and any("Rust" in v for v in calls[1])
+    assert final_report.passed is True
+    assert final_report.retries_used == 1
+    assert final_res == clean
+
+
+def test_pdf_export_auto_tighten_loop_and_page_parser(tmp_path: Path) -> None:
+    # 1. Pure-Python PDF page count fallback handles minimal PDF structures cleanly
+    fake_pdf = tmp_path / "sample.pdf"
+    fake_pdf.write_bytes(b"%PDF-1.4\n1 0 obj << /Type /Pages /Count 2 >> endobj\n2 0 obj << /Type /Page >> endobj\n3 0 obj << /Type /Page >> endobj\n")
+    with patch("src.pdf_export.shutil.which", return_value=None):
+        assert get_pdf_page_count(fake_pdf) == 2
+
+    # 2. render_and_export_for_job automatically tightens spacing if LibreOffice reports >1 page
+    profile = load_candidate_profile(_resolve_bank_path())
+    job = _build_offline_sample_jobs()[0]
+    tailored = tailor_resume_for_job(profile, job, provider="mock")
+
+    call_count = {"n": 0}
+
+    def fake_convert(docx_path: Path):
+        call_count["n"] += 1
+        out_pdf = docx_path.with_suffix(".pdf")
+        out_pdf.write_bytes(b"%PDF-1.4\n<< /Type /Page >>\n")
+        return out_pdf, (2 if call_count["n"] == 1 else 1)
+
+    with patch("src.render_docx.convert_docx_to_pdf", side_effect=fake_convert):
+        docx_path, _fill, applied_scale, pdf_path, pdf_pages = render_and_export_for_job(
+            profile=profile,
+            job=job,
+            tailored=tailored,
+            output_dir=tmp_path,
+            export_pdf=True,
+        )
+
+    assert call_count["n"] == 2
+    assert docx_path.exists()
+    assert pdf_path is not None and pdf_path.exists()
+    assert pdf_pages == 1
+    assert applied_scale < 1.0
+
+
+def test_hybrid_semantic_ranking() -> None:
+    profile = load_candidate_profile(_resolve_bank_path())
+    relevant_jd = (
+        "Build autonomous LLM agents using ReAct loops, Model Context Protocol (MCP) tool servers, "
+        "Langfuse evaluation suites, vector-store memory, Node.js data pipelines, and GitLab CI/CD on AWS S3."
+    )
+    unrelated_jd = (
+        "Maintain legacy COBOL payroll batch schedules, mainframe JCL scripts, and SAP ERP accounting ledgers."
+    )
+    sims = compute_tfidf_similarities(profile.raw_bank_markdown, [relevant_jd, unrelated_jd])
+    assert len(sims) == 2
+    assert sims[0] > sims[1]
+    assert sims[0] > 0.10
+
+    sample_jobs = _build_offline_sample_jobs()
+    ranked = filter_and_rank_jobs(
+        jobs=sample_jobs,
+        seen_ids={},
+        max_age_hours=48,
+        max_jobs=3,
+        profile_text=profile.raw_bank_markdown,
+        allow_semantic_api=False,
+    )
+    assert len(ranked) == 3
+    assert all(j.semantic_method == "tfidf" for j in ranked)
+    assert all(j.semantic_score > 0.0 for j in ranked)

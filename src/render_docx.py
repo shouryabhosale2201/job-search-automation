@@ -14,6 +14,7 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
 from src.models import CandidateProfile, JobPosting, TailoredResume
+from src.pdf_export import convert_docx_to_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -361,8 +362,9 @@ def _add_bullet_paragraph(
     text: str,
     spacing: SpacingConfig,
     bold_prefix: str = "",
+    body_font_pt: float = BODY_FONT_PT,
 ) -> None:
-    """Add a clean ATS-safe hanging-indent bullet paragraph in Georgia 8.68pt."""
+    """Add a clean ATS-safe hanging-indent bullet paragraph in Georgia."""
     p = doc.add_paragraph()
     _configure_paragraph(
         p,
@@ -374,20 +376,22 @@ def _add_bullet_paragraph(
     p.paragraph_format.first_line_indent = Inches(-0.11)
 
     r_dot = p.add_run("• ")
-    _set_run_font(r_dot, size_pt=BODY_FONT_PT, bold=True, color=COLOR_TEXT)
+    _set_run_font(r_dot, size_pt=body_font_pt, bold=True, color=COLOR_TEXT)
 
     if bold_prefix:
         r_pre = p.add_run(f"{bold_prefix.strip()} ")
-        _set_run_font(r_pre, size_pt=BODY_FONT_PT, bold=True, color=COLOR_TEXT)
+        _set_run_font(r_pre, size_pt=body_font_pt, bold=True, color=COLOR_TEXT)
 
     r_txt = p.add_run(text.strip())
-    _set_run_font(r_txt, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+    _set_run_font(r_txt, size_pt=body_font_pt, color=COLOR_TEXT)
 
 
 def render_resume_docx(
     profile: CandidateProfile,
     tailored: TailoredResume,
     output_path: Path,
+    scale_override: Optional[float] = None,
+    body_font_override: Optional[float] = None,
 ) -> Tuple[Path, float, float]:
     """
     Render a deterministic, ATS-safe, single-page A4 .docx resume aligned with shourya-bhosale-cv.docx.
@@ -395,7 +399,13 @@ def render_resume_docx(
     Returns:
         (saved_path, estimated_fill_ratio, applied_spacing_scale)
     """
-    spacing, fill_ratio = select_optimal_spacing(profile, tailored)
+    if scale_override is not None:
+        spacing = SpacingConfig.for_scale(scale_override)
+        fill_ratio = round(estimate_document_height_pt(profile, tailored, spacing) / PRINTABLE_HEIGHT_PT, 4)
+    else:
+        spacing, fill_ratio = select_optimal_spacing(profile, tailored)
+
+    body_pt = body_font_override if body_font_override is not None else BODY_FONT_PT
 
     doc = Document()
 
@@ -410,11 +420,11 @@ def render_resume_docx(
 
     normal_style = doc.styles["Normal"]
     normal_style.font.name = FONT_NAME
-    normal_style.font.size = Pt(BODY_FONT_PT)
+    normal_style.font.size = Pt(body_pt)
     normal_style.font.color.rgb = COLOR_TEXT
 
     # ------------------------------------------------------------------
-    # 1. HEADER: Name (13.5pt bold centered) + 2 separate ATS-safe contact paragraphs
+    # 1. HEADER: Name (14.5pt bold centered) + 2 separate ATS-safe contact paragraphs
     # ------------------------------------------------------------------
     p_name = doc.add_paragraph()
     _configure_paragraph(
@@ -437,14 +447,14 @@ def render_resume_docx(
         alignment=WD_ALIGN_PARAGRAPH.CENTER,
     )
     r_loc = p_contact_1.add_run(tailored.location_label)
-    _set_run_font(r_loc, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+    _set_run_font(r_loc, size_pt=body_pt, color=COLOR_TEXT)
     if profile.phone:
         r_pipe = p_contact_1.add_run(f"  |  {profile.phone}")
-        _set_run_font(r_pipe, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+        _set_run_font(r_pipe, size_pt=body_pt, color=COLOR_TEXT)
     if profile.email:
         r_pipe2 = p_contact_1.add_run("  |  ")
-        _set_run_font(r_pipe2, size_pt=BODY_FONT_PT, color=COLOR_MUTED)
-        _add_hyperlink(p_contact_1, f"mailto:{profile.email}", profile.email, size_pt=BODY_FONT_PT)
+        _set_run_font(r_pipe2, size_pt=body_pt, color=COLOR_MUTED)
+        _add_hyperlink(p_contact_1, f"mailto:{profile.email}", profile.email, size_pt=body_pt)
 
     # Contact Paragraph 2 (separate paragraph with clickable #072666 links)
     p_contact_2 = doc.add_paragraph()
@@ -466,8 +476,8 @@ def render_resume_docx(
     for idx, (label, url) in enumerate(links):
         if idx > 0:
             r_sep = p_contact_2.add_run("  |  ")
-            _set_run_font(r_sep, size_pt=BODY_FONT_PT, color=COLOR_MUTED)
-        _add_hyperlink(p_contact_2, url, label, size_pt=BODY_FONT_PT)
+            _set_run_font(r_sep, size_pt=body_pt, color=COLOR_MUTED)
+        _add_hyperlink(p_contact_2, url, label, size_pt=body_pt)
 
     # ------------------------------------------------------------------
     # 2. SUMMARY
@@ -482,7 +492,7 @@ def render_resume_docx(
         alignment=WD_ALIGN_PARAGRAPH.JUSTIFY,
     )
     r_sum = p_sum.add_run(tailored.summary.strip())
-    _set_run_font(r_sum, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+    _set_run_font(r_sum, size_pt=body_pt, color=COLOR_TEXT)
 
     # ------------------------------------------------------------------
     # 3. EDUCATION (matches shourya-bhosale-cv.docx: IIT Bombay e-PGD + VIT Pune B.Tech)
@@ -500,13 +510,13 @@ def render_resume_docx(
         p_deg.paragraph_format.tab_stops.add_tab_stop(Inches(RIGHT_TAB_STOP_IN), WD_TAB_ALIGNMENT.RIGHT)
 
         r_db = p_deg.add_run(edu.degree_bold)
-        _set_run_font(r_db, size_pt=BODY_FONT_PT, bold=True, color=COLOR_TEXT)
+        _set_run_font(r_db, size_pt=body_pt, bold=True, color=COLOR_TEXT)
         if edu.degree_rest:
             r_dr = p_deg.add_run(edu.degree_rest)
-            _set_run_font(r_dr, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+            _set_run_font(r_dr, size_pt=body_pt, color=COLOR_TEXT)
         if edu.dates:
             r_dt = p_deg.add_run(f"\t{edu.dates}")
-            _set_run_font(r_dt, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+            _set_run_font(r_dt, size_pt=body_pt, color=COLOR_TEXT)
 
         p_inst = doc.add_paragraph()
         _configure_paragraph(
@@ -516,11 +526,11 @@ def render_resume_docx(
             line_spacing=spacing.line_spacing,
         )
         r_inst = p_inst.add_run(edu.institution)
-        _set_run_font(r_inst, size_pt=BODY_FONT_PT, color=COLOR_MUTED)
+        _set_run_font(r_inst, size_pt=body_pt, color=COLOR_MUTED)
         if edu.gpa:
             p_inst.paragraph_format.tab_stops.add_tab_stop(Inches(RIGHT_TAB_STOP_IN), WD_TAB_ALIGNMENT.RIGHT)
             r_gpa = p_inst.add_run(f"\t{edu.gpa}")
-            _set_run_font(r_gpa, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+            _set_run_font(r_gpa, size_pt=body_pt, color=COLOR_TEXT)
 
     # ------------------------------------------------------------------
     # 4. EXPERIENCE (Current Role: 5 bullets; Internship: 4 bullets)
@@ -542,11 +552,11 @@ def render_resume_docx(
         p_role.paragraph_format.tab_stops.add_tab_stop(Inches(RIGHT_TAB_STOP_IN), WD_TAB_ALIGNMENT.RIGHT)
 
         r_title = p_role.add_run(role_meta.title)
-        _set_run_font(r_title, size_pt=BODY_FONT_PT, bold=True, color=COLOR_TEXT)
+        _set_run_font(r_title, size_pt=body_pt, bold=True, color=COLOR_TEXT)
         r_comp = p_role.add_run(f", {role_meta.company}")
-        _set_run_font(r_comp, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+        _set_run_font(r_comp, size_pt=body_pt, color=COLOR_TEXT)
         r_dates = p_role.add_run(f"\t{role_meta.dates}")
-        _set_run_font(r_dates, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+        _set_run_font(r_dates, size_pt=body_pt, color=COLOR_TEXT)
 
         if role_meta.subtitle:
             p_sub = doc.add_paragraph()
@@ -558,10 +568,10 @@ def render_resume_docx(
                 keep_with_next=True,
             )
             r_sub = p_sub.add_run(role_meta.subtitle)
-            _set_run_font(r_sub, size_pt=BODY_FONT_PT, italic=True, color=COLOR_MUTED)
+            _set_run_font(r_sub, size_pt=body_pt, italic=True, color=COLOR_MUTED)
 
         for bullet in bullets:
-            _add_bullet_paragraph(doc, bullet, spacing)
+            _add_bullet_paragraph(doc, bullet, spacing, body_font_pt=body_pt)
 
     # ------------------------------------------------------------------
     # 5. SKILLS (4 tight category rows ordered by JD relevance)
@@ -576,9 +586,9 @@ def render_resume_docx(
             line_spacing=spacing.line_spacing,
         )
         r_cat = p_sk.add_run(f"{row.category}: ")
-        _set_run_font(r_cat, size_pt=BODY_FONT_PT, bold=True, color=COLOR_TEXT)
+        _set_run_font(r_cat, size_pt=body_pt, bold=True, color=COLOR_TEXT)
         r_items = p_sk.add_run(row.items.strip())
-        _set_run_font(r_items, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+        _set_run_font(r_items, size_pt=body_pt, color=COLOR_TEXT)
 
     # ------------------------------------------------------------------
     # 6. PROJECTS (2 selected verified projects)
@@ -603,19 +613,19 @@ def render_resume_docx(
 
         header_text = f"{proj.name} | {proj.tech_stack}" if proj.tech_stack else proj.name
         r_p = p_proj.add_run(header_text)
-        _set_run_font(r_p, size_pt=BODY_FONT_PT, bold=True, color=COLOR_TEXT)
+        _set_run_font(r_p, size_pt=body_pt, bold=True, color=COLOR_TEXT)
 
         if link_label and link_url:
             r_sep = p_proj.add_run("  |  ")
-            _set_run_font(r_sep, size_pt=BODY_FONT_PT, color=COLOR_MUTED)
-            _add_hyperlink(p_proj, link_url, link_label, size_pt=BODY_FONT_PT)
+            _set_run_font(r_sep, size_pt=body_pt, color=COLOR_MUTED)
+            _add_hyperlink(p_proj, link_url, link_label, size_pt=body_pt)
 
         if dates:
             r_dt = p_proj.add_run(f"\t{dates}")
-            _set_run_font(r_dt, size_pt=BODY_FONT_PT, color=COLOR_TEXT)
+            _set_run_font(r_dt, size_pt=body_pt, color=COLOR_TEXT)
 
         for bullet in proj.bullets:
-            _add_bullet_paragraph(doc, bullet, spacing)
+            _add_bullet_paragraph(doc, bullet, spacing, body_font_pt=body_pt)
 
     # ------------------------------------------------------------------
     # 7. ACHIEVEMENTS (Verified publications & leadership from experience_bank.md)
@@ -623,15 +633,16 @@ def render_resume_docx(
     if profile.achievements:
         _add_section_header(doc, "Achievements", spacing)
         for ach in profile.achievements:
-            _add_bullet_paragraph(doc, ach.text, spacing, bold_prefix=ach.label)
+            _add_bullet_paragraph(doc, ach.text, spacing, bold_prefix=ach.label, body_font_pt=body_pt)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(output_path))
     logger.info(
-        "Rendered %s (fill=%.1f%%, spacing_scale=%.2f)",
+        "Rendered %s (fill=%.1f%%, spacing_scale=%.2f, body_pt=%.2f)",
         output_path.name,
         fill_ratio * 100,
         spacing.scale,
+        body_pt,
     )
     return output_path, fill_ratio, spacing.scale
 
@@ -655,3 +666,55 @@ def render_for_job(
             counter += 1
         target = candidate
     return render_resume_docx(profile, tailored, target)
+
+
+def render_and_export_for_job(
+    profile: CandidateProfile,
+    job: JobPosting,
+    tailored: TailoredResume,
+    output_dir: Path,
+    export_pdf: bool = True,
+) -> Tuple[Path, float, float, Optional[Path], Optional[int]]:
+    """
+    Render .docx and (when LibreOffice is available) export a pixel-verified 1-page .pdf.
+    If the rendered PDF spills onto >1 page, progressively tightens spacing (and gently nudges
+    body font -0.5pt as last resort) and re-exports until verified == 1 page.
+    """
+    docx_path, fill_ratio, spacing_scale = render_for_job(profile, job, tailored, output_dir)
+    if not export_pdf:
+        return docx_path, fill_ratio, spacing_scale, None, None
+
+    pdf_path, pages = convert_docx_to_pdf(docx_path)
+    if pdf_path is None or pages is None or pages <= 1:
+        return docx_path, fill_ratio, spacing_scale, pdf_path, pages
+
+    # Real PDF overflowed >1 page: tighten deterministically until verified 1 page
+    tighten_steps: List[Tuple[float, Optional[float]]] = [
+        (min(spacing_scale, 0.80), None),
+        (0.65, None),
+        (0.50, None),
+        (0.65, BODY_FONT_PT - 0.5),
+        (0.50, BODY_FONT_PT - 0.5),
+        (0.50, BODY_FONT_PT - 1.0),
+    ]
+    for next_scale, next_body_pt in tighten_steps:
+        logger.warning(
+            "PDF for %s rendered %d pages; re-rendering tighter (scale=%.2f, body_pt=%s).",
+            docx_path.name,
+            pages,
+            next_scale,
+            next_body_pt or BODY_FONT_PT,
+        )
+        docx_path, fill_ratio, spacing_scale = render_resume_docx(
+            profile=profile,
+            tailored=tailored,
+            output_path=docx_path,
+            scale_override=next_scale,
+            body_font_override=next_body_pt,
+        )
+        pdf_path, pages = convert_docx_to_pdf(docx_path)
+        if pages is not None and pages <= 1:
+            logger.info("Verified 1-page PDF for %s after tightening (scale=%.2f).", docx_path.name, spacing_scale)
+            break
+
+    return docx_path, fill_ratio, spacing_scale, pdf_path, pages

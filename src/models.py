@@ -18,6 +18,8 @@ class JobPosting(BaseModel):
     published_at: datetime
     description: str
     score: float = 0.0
+    semantic_score: float = 0.0
+    semantic_method: str = ""
     matched_skills: List[str] = Field(default_factory=list)
 
 
@@ -175,11 +177,17 @@ class CandidateProfile(BaseModel):
 
 
 class ProcessedJobResult(BaseModel):
-    """Summary of one fully tailored + rendered job for digest generation."""
+    """Summary of one fully tailored + verified + rendered job for digest generation."""
 
     job: JobPosting
     tailored: TailoredResume
     docx_filename: str
     docx_path: str
+    pdf_filename: Optional[str] = None
+    pdf_path: Optional[str] = None
+    pdf_pages: Optional[int] = None
     estimated_fill_ratio: float
     spacing_scale: float
+    audit_passed: bool = True
+    audit_retries: int = 0
+    audit_violations: List[str] = Field(default_factory=list)

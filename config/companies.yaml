@@ -1,10 +1,13 @@
-# Target companies using public ATS JSON APIs (all 66 slugs verified live for India / Global Remote)
-# Supported ats values: greenhouse | lever | ashby
+# Target companies using public ATS JSON APIs (all 89 slugs verified live for India / Global Remote)
+# Supported ats values: greenhouse | lever | ashby | workday | smartrecruiters | workable
 #
 # Endpoints used by src/fetch_jobs.py:
-#   greenhouse: https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true
-#   lever:      https://api.lever.co/v0/postings/{slug}?mode=json
-#   ashby:      https://api.ashbyhq.com/posting-api/job-board/{slug}
+#   greenhouse:      https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true
+#   lever:           https://api.lever.co/v0/postings/{slug}?mode=json
+#   ashby:           https://api.ashbyhq.com/posting-api/job-board/{slug}
+#   workday:         https://{tenant}.{wd}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs
+#   smartrecruiters: https://api.smartrecruiters.com/v1/companies/{slug}/postings
+#   workable:        https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true
 
 companies:
   # --- Greenhouse (35) ---
@@ -276,6 +279,104 @@ companies:
     ats: ashby
     slug: zapier
     region_hint: Remote India / Global
+
+  # --- Workday (16 — Major Pune, Bengaluru, Hyderabad & Remote India Engineering Hubs) ---
+  - name: Cisco
+    ats: workday
+    slug: cisco|wd5|Cisco_Careers
+    region_hint: Bengaluru / Pune / India
+  - name: NVIDIA
+    ats: workday
+    slug: nvidia|wd5|NVIDIAExternalCareerSite
+    region_hint: Pune / Bengaluru / Hyderabad
+  - name: Salesforce
+    ats: workday
+    slug: salesforce|wd12|External_Career_Site
+    region_hint: Hyderabad / Bengaluru / India
+  - name: Adobe
+    ats: workday
+    slug: adobe|wd5|external_experienced
+    region_hint: Bengaluru / Noida / Remote India
+  - name: Mastercard
+    ats: workday
+    slug: mastercard|wd1|CorporateCareers
+    region_hint: Pune / Gurugram / India
+  - name: Barclays
+    ats: workday
+    slug: barclays|wd3|External_Career_Site_Barclays
+    region_hint: Pune / India
+  - name: PayPal
+    ats: workday
+    slug: paypal|wd1|jobs
+    region_hint: Bengaluru / Chennai / India
+  - name: Deutsche Bank
+    ats: workday
+    slug: db|wd3|DBWebsite
+    region_hint: Pune / Bengaluru / Mumbai
+  - name: Citi
+    ats: workday
+    slug: citi|wd5|2
+    region_hint: Pune / Bengaluru / Mumbai
+  - name: Red Hat
+    ats: workday
+    slug: redhat|wd5|jobs
+    region_hint: Pune / Remote India
+  - name: Broadcom
+    ats: workday
+    slug: broadcom|wd1|External_Career
+    region_hint: Pune / Bengaluru
+  - name: Target
+    ats: workday
+    slug: target|wd5|targetcareers
+    region_hint: Bengaluru / India
+  - name: CrowdStrike
+    ats: workday
+    slug: crowdstrike|wd5|crowdstrikecareers
+    region_hint: Pune / India / Remote
+  - name: Cadence
+    ats: workday
+    slug: cadence|wd1|External_Careers
+    region_hint: Pune / Bengaluru / Noida
+  - name: Workday
+    ats: workday
+    slug: workday|wd5|Workday
+    region_hint: Pune / Mumbai / India
+  - name: Autodesk
+    ats: workday
+    slug: autodesk|wd1|Ext
+    region_hint: Pune / Bengaluru
+
+  # --- SmartRecruiters (6) ---
+  - name: Wise
+    ats: smartrecruiters
+    slug: Wise
+    region_hint: Hyderabad / India
+  - name: Bosch
+    ats: smartrecruiters
+    slug: BoschGroup
+    region_hint: Bengaluru / Pune / Hyderabad
+  - name: Eurofins
+    ats: smartrecruiters
+    slug: Eurofins
+    region_hint: Bengaluru / India
+  - name: Freshworks
+    ats: smartrecruiters
+    slug: Freshworks
+    region_hint: Chennai / Bengaluru / Remote
+  - name: Avery Dennison
+    ats: smartrecruiters
+    slug: AveryDennison
+    region_hint: Pune / India
+  - name: Western Digital
+    ats: smartrecruiters
+    slug: WesternDigital
+    region_hint: Bengaluru / India
+
+  # --- Workable (1 seeded + web-discovered via Serper) ---
+  - name: CrewAI
+    ats: workable
+    slug: crewai
+    region_hint: Remote / AI
 
 # Core stack weighted during job ranking (aligned with shourya-bhosale-cv.docx + target stack)
 core_stack:

@@ -9,7 +9,19 @@ class JobPosting(BaseModel):
     """Normalized job posting fetched from Greenhouse, Lever, or Ashby."""
 
     job_id: str = Field(..., description="Globally unique ID: '<source>:<slug>:<raw_id>'")
-    ats: Literal["greenhouse", "lever", "ashby", "himalayas", "jobicy", "remotive", "remoteok"]
+    ats: Literal[
+        "greenhouse",
+        "lever",
+        "ashby",
+        "workable",
+        "smartrecruiters",
+        "workday",
+        "adzuna",
+        "himalayas",
+        "jobicy",
+        "remotive",
+        "remoteok",
+    ]
     company: str
     slug: str
     title: str

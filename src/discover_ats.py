@@ -12,20 +12,26 @@ logger = logging.getLogger(__name__)
 SERPER_ENDPOINT = "https://google.serper.dev/search"
 REQUEST_TIMEOUT = 15
 
-# Extract (ats, slug) directly from public Greenhouse, Lever, and Ashby job board URLs
+# Extract (ats, slug) directly from public Greenhouse, Lever, Ashby, Workable, SmartRecruiters, and Workday URLs
 ATS_URL_PATTERNS: List[Tuple[str, re.Pattern]] = [
     ("greenhouse", re.compile(r"https?://(?:job-)?boards(?:\.eu)?\.greenhouse\.io/([a-zA-Z0-9_-]+)", re.IGNORECASE)),
     ("lever", re.compile(r"https?://jobs(?:\.eu)?\.lever\.co/([a-zA-Z0-9_-]+)", re.IGNORECASE)),
     ("ashby", re.compile(r"https?://jobs\.ashbyhq\.com/([a-zA-Z0-9._-]+)", re.IGNORECASE)),
+    ("workable", re.compile(r"https?://apply\.workable\.com/([a-zA-Z0-9_-]+)", re.IGNORECASE)),
+    ("smartrecruiters", re.compile(r"https?://jobs\.smartrecruiters\.com/([a-zA-Z0-9_-]+)", re.IGNORECASE)),
 ]
 
-# Non-company path segments to ignore
-IGNORED_SLUGS = {"embed", "jobs", "search", "careers", "apply", "api", "v1", "v0", "postings"}
+WORKDAY_URL_PATTERN = re.compile(
+    r"https?://([a-zA-Z0-9-]+)\.(wd\d+)\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?([a-zA-Z0-9_-]+)",
+    re.IGNORECASE,
+)
 
-# 6 targeted queries (3 India hubs + 3 Global Remote AI/SWE) across Greenhouse, Lever, and Ashby.
-# On Serper.dev, num=100 costs the exact same 2 credits/query as num=20 (12 credits/day -> ~208 days free).
+# Non-company path segments to ignore
+IGNORED_SLUGS = {"embed", "jobs", "search", "careers", "apply", "api", "v1", "v0", "postings", "j", "login"}
+
+# 8 targeted queries across all 6 major public ATS platforms (16 credits/day -> ~156 days / >5 months free on Serper).
 DISCOVERY_QUERIES: List[str] = [
-    # --- Dedicated India-Hub Queries (Pune / Bengaluru / Hyderabad / Mumbai / India) ---
+    # --- Dedicated India-Hub Queries ---
     (
         '(site:boards.greenhouse.io OR site:job-boards.greenhouse.io) '
         '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Mumbai" OR "India") '
@@ -39,6 +45,16 @@ DISCOVERY_QUERIES: List[str] = [
     (
         'site:jobs.ashbyhq.com '
         '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Mumbai" OR "India") '
+        '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
+    ),
+    (
+        '(site:apply.workable.com OR site:jobs.smartrecruiters.com) '
+        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "India" OR "Remote") '
+        '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
+    ),
+    (
+        'site:myworkdayjobs.com '
+        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "India") '
         '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
     ),
     # --- Dedicated Global Remote & AI/Agent Queries ---
@@ -62,6 +78,12 @@ DISCOVERY_QUERIES: List[str] = [
 
 def extract_ats_slug_from_url(url: str) -> Tuple[str, str]:
     """Parse a public ATS job URL into (ats, company_slug) or ('', '') if unrecognized."""
+    wd_match = WORKDAY_URL_PATTERN.search(url)
+    if wd_match:
+        tenant, wd_cluster, site = wd_match.group(1), wd_match.group(2), wd_match.group(3)
+        if tenant and wd_cluster and site and site.lower() not in {"job", "login", "wday"}:
+            return "workday", f"{tenant.lower()}|{wd_cluster.lower()}|{site}"
+
     for ats, pattern in ATS_URL_PATTERNS:
         match = pattern.search(url)
         if match:
@@ -87,8 +109,8 @@ def discover_live_ats_companies(
     max_discovered_boards: int = 80,
 ) -> List[Dict[str, str]]:
     """
-    Search across ALL public Greenhouse, Lever, and Ashby boards on the web using
-    Serper.dev Google Search API (free tier: 2,500 credits, optional via SERPER_API_KEY).
+    Search across ALL public Greenhouse, Lever, Ashby, Workable, SmartRecruiters, and Workday
+    boards on the web using Serper.dev Google Search API (optional via SERPER_API_KEY).
 
     Returns newly discovered company entries [{name, ats, slug}] not already in companies.yaml.
     """
@@ -133,7 +155,8 @@ def discover_live_ats_companies(
             if key in seen:
                 continue
             seen.add(key)
-            pretty_name = slug.replace("-", " ").replace("_", " ").title()
+            raw_label = slug.split("|")[0] if ats == "workday" else slug
+            pretty_name = raw_label.replace("-", " ").replace("_", " ").title()
             discovered.append(
                 {
                     "name": pretty_name,

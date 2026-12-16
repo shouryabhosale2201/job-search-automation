@@ -9,6 +9,7 @@ from docx.oxml.ns import qn
 
 from src.discover_ats import extract_ats_slug_from_url
 from src.fetch_jobs import (
+    _parse_workday_posted_on,
     filter_and_rank_jobs,
     load_companies_config,
     matches_experience,
@@ -45,9 +46,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_companies_yaml_seeded_across_all_ats() -> None:
     companies, core_stack, filters = load_companies_config(ROOT / "config" / "companies.yaml")
-    assert len(companies) >= 60
+    assert len(companies) >= 85
     ats_types = {c["ats"] for c in companies}
-    assert ats_types == {"greenhouse", "lever", "ashby"}
+    assert ats_types == {"greenhouse", "lever", "ashby", "workday", "smartrecruiters", "workable"}
     assert "MCP" in core_stack and "AI Agents" in core_stack
     assert filters.get("max_age_hours") == 48
 
@@ -340,4 +341,16 @@ def test_web_wide_ats_url_extraction() -> None:
     assert extract_ats_slug_from_url("https://job-boards.greenhouse.io/databricks/jobs/999") == ("greenhouse", "databricks")
     assert extract_ats_slug_from_url("https://jobs.lever.co/meesho/abc-123") == ("lever", "meesho")
     assert extract_ats_slug_from_url("https://jobs.ashbyhq.com/sarvam/def-456") == ("ashby", "sarvam")
+    assert extract_ats_slug_from_url("https://apply.workable.com/crewai/j/ABC123/") == ("workable", "crewai")
+    assert extract_ats_slug_from_url("https://jobs.smartrecruiters.com/Wise/744000123456") == ("smartrecruiters", "Wise")
+    assert extract_ats_slug_from_url("https://cisco.wd5.myworkdayjobs.com/en-US/Cisco_Careers/job/Bangalore/SWE_123") == (
+        "workday",
+        "cisco|wd5|Cisco_Careers",
+    )
     assert extract_ats_slug_from_url("https://boards.greenhouse.io/embed/job_app?token=1") == ("", "")
+
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    assert (now - _parse_workday_posted_on("Posted Today", now_utc=now)).total_seconds() <= 3 * 3600
+    assert (now - _parse_workday_posted_on("Posted Yesterday", now_utc=now)).days == 1
+    assert (now - _parse_workday_posted_on("Posted 3 Days Ago", now_utc=now)).days == 3
+    assert (now - _parse_workday_posted_on("Posted 30+ Days Ago", now_utc=now)).days >= 31

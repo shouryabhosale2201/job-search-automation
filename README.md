@@ -7,7 +7,7 @@ Daily GitHub Actions pipeline (runs at **7:30 AM IST / `0 2 * * *` UTC**) that d
 ```text
 job-tailor-bot/
 ├── .github/workflows/daily_jobs.yml   # Daily 7:30 AM IST schedule + artifact upload + state commit
-├── config/companies.yaml              # 66 live-verified India/Remote-hiring companies (Greenhouse, Lever, Ashby)
+├── config/companies.yaml              # 89 live-verified India/Remote companies (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable)
 ├── data/experience_bank.example.md    # Public template (copy to gitignored data/experience_bank.md)
 ├── state/seen_jobs.json               # Persistent deduplication ledger
 ├── src/
@@ -67,7 +67,8 @@ Open **Settings → Secrets and variables → Actions** and configure:
 ### Optional Discovery & Notification Secrets
 | Secret | Required? | Purpose |
 | :--- | :--- | :--- |
-| `SERPER_API_KEY` | Optional (Recommended) | Searches ALL public Greenhouse, Lever & Ashby boards across the web (free tier: 2,500 searches/mo at serper.dev) |
+| `SERPER_API_KEY` | Optional (Recommended) | Searches ALL public Greenhouse, Lever, Ashby, Workable, SmartRecruiters & Workday boards (2,500 free credits at serper.dev) |
+| `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` | Optional | Official Adzuna India multi-board aggregator API (250 free calls/day at developer.adzuna.com) |
 | `TELEGRAM_BOT_TOKEN` | Optional | Telegram Bot API token for daily digest alerts |
 | `TELEGRAM_CHAT_ID` | Optional | Target Telegram chat/user ID |
 | `SLACK_WEBHOOK_URL` | Optional | Slack Incoming Webhook URL for daily digest posts |

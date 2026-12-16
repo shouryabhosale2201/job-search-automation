@@ -329,7 +329,229 @@ def _fetch_ashby(company: str, slug: str, session: requests.Session) -> List[Job
     return results
 
 
-def fetch_company_jobs(entry: Dict[str, str]) -> List[JobPosting]:
+def _parse_workday_posted_on(text: Optional[str], now_utc: Optional[datetime] = None) -> Optional[datetime]:
+    """Parse Workday relative postedOn labels ('Posted Today', 'Posted Yesterday', 'Posted 3 Days Ago')."""
+    if not text:
+        return None
+    now = now_utc or datetime.now(timezone.utc)
+    lower = text.strip().lower()
+    if "today" in lower:
+        return now - timedelta(hours=2)
+    if "yesterday" in lower:
+        return now - timedelta(hours=24)
+    match = re.search(r"(\d+)\+?\s+days?\s+ago", lower)
+    if match:
+        days = int(match.group(1))
+        if "+" in lower:
+            days = max(days, 31)
+        return now - timedelta(days=days)
+    return None
+
+
+def _fetch_workable(company: str, slug: str, session: requests.Session) -> List[JobPosting]:
+    """Fetch public jobs from Workable widget JSON API (includes full HTML descriptions)."""
+    url = f"https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true"
+    resp = session.get(url, timeout=REQUEST_TIMEOUT)
+    resp.raise_for_status()
+    payload = resp.json()
+    results: List[JobPosting] = []
+    for item in payload.get("jobs", []):
+        raw_id = str(item.get("shortcode") or item.get("id") or "").strip()
+        title = str(item.get("title") or "").strip()
+        job_url = str(item.get("url") or item.get("shortlink") or "").strip()
+        pub_raw = str(item.get("published_on") or "").strip()
+        published_at = parse_iso_datetime(pub_raw)
+        if not (raw_id and title and job_url and published_at):
+            continue
+
+        loc_parts = [str(item.get("city") or "").strip(), str(item.get("state") or "").strip(), str(item.get("country") or "").strip()]
+        loc_parts = [p for p in loc_parts if p]
+        if item.get("telecommuting") and not any("remote" in p.lower() for p in loc_parts):
+            loc_parts.append("Remote")
+        location_str = ", ".join(loc_parts) if loc_parts else ("Remote" if item.get("telecommuting") else "Unspecified")
+
+        desc = strip_html(f"{item.get('description') or ''}\n{item.get('requirements') or ''}")
+        results.append(
+            JobPosting(
+                job_id=f"workable:{slug}:{raw_id}",
+                ats="workable",
+                company=company,
+                slug=slug,
+                title=title,
+                location=location_str,
+                url=job_url,
+                published_at=published_at,
+                description=desc,
+            )
+        )
+    return results
+
+
+def _fetch_smartrecruiters(
+    company: str,
+    slug: str,
+    session: requests.Session,
+    max_age_hours: int = 168,
+) -> List[JobPosting]:
+    """Fetch India/Remote postings from SmartRecruiters public JSON API with selective JD detail fetch."""
+    url = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=50&q=India"
+    resp = session.get(url, timeout=REQUEST_TIMEOUT)
+    resp.raise_for_status()
+    payload = resp.json()
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=max(max_age_hours, 48))
+    results: List[JobPosting] = []
+    detail_fetches = 0
+
+    for item in payload.get("content", []):
+        raw_id = str(item.get("id") or "").strip()
+        title = str(item.get("name") or "").strip()
+        published_at = parse_iso_datetime(item.get("releasedDate"))
+        if not (raw_id and title and published_at):
+            continue
+
+        loc_obj = item.get("location") or {}
+        loc_str = str(loc_obj.get("fullLocation") or "").strip()
+        if not loc_str:
+            parts = [str(loc_obj.get("city") or "").strip(), str(loc_obj.get("country") or "").strip()]
+            loc_str = ", ".join(p for p in parts if p) or "India"
+        if loc_obj.get("remote") and "remote" not in loc_str.lower():
+            loc_str = f"{loc_str} (Remote)"
+
+        job_url = f"https://jobs.smartrecruiters.com/{slug}/{raw_id}"
+        description = ""
+
+        # Fetch full JD JSON only for recent, role-matching postings to keep CI fast
+        ref_url = str(item.get("ref") or "").strip()
+        if ref_url and published_at >= cutoff and matches_role(title) and detail_fetches < 12:
+            detail_fetches += 1
+            try:
+                d_resp = session.get(ref_url, timeout=REQUEST_TIMEOUT)
+                if d_resp.status_code == 200:
+                    d_json = d_resp.json()
+                    job_url = str(d_json.get("applyUrl") or d_json.get("postingUrl") or job_url)
+                    sections = ((d_json.get("jobAd") or {}).get("sections") or {})
+                    sec_texts = []
+                    for key in ("jobDescription", "qualifications", "additionalInformation"):
+                        sec = sections.get(key) or {}
+                        if sec.get("text"):
+                            sec_texts.append(strip_html(str(sec["text"])))
+                    description = "\n\n".join(t for t in sec_texts if t)
+            except requests.RequestException:
+                pass
+
+        results.append(
+            JobPosting(
+                job_id=f"smartrecruiters:{slug}:{raw_id}",
+                ats="smartrecruiters",
+                company=company,
+                slug=slug,
+                title=title,
+                location=loc_str,
+                url=job_url,
+                published_at=published_at,
+                description=description,
+            )
+        )
+    return results
+
+
+def _fetch_workday(
+    company: str,
+    slug: str,
+    session: requests.Session,
+    max_age_hours: int = 168,
+) -> List[JobPosting]:
+    """
+    Fetch India/Remote postings from Workday public CXS JSON API.
+    Slug format: '<tenant>|<wd_cluster>|<site>' (e.g. 'cisco|wd5|Cisco_Careers').
+    """
+    parts = [p.strip() for p in slug.split("|")]
+    if len(parts) != 3:
+        logger.warning("Invalid Workday slug '%s' for %s; expected 'tenant|wdN|site'.", slug, company)
+        return []
+    tenant, wd_cluster, site = parts
+    base_host = f"https://{tenant}.{wd_cluster}.myworkdayjobs.com"
+    list_url = f"{base_host}/wday/cxs/{tenant}/{site}/jobs"
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=max(max_age_hours, 48))
+
+    postings: List[Dict[str, Any]] = []
+    for offset in (0, 20):
+        resp = session.post(
+            list_url,
+            json={"limit": 20, "offset": offset, "searchText": "India"},
+            headers={"Content-Type": "application/json"},
+            timeout=REQUEST_TIMEOUT,
+        )
+        resp.raise_for_status()
+        batch = resp.json().get("jobPostings", [])
+        if not batch:
+            break
+        postings.extend(batch)
+        if len(batch) < 20:
+            break
+
+    results: List[JobPosting] = []
+    detail_fetches = 0
+
+    for item in postings:
+        title = str(item.get("title") or "").strip()
+        ext_path = str(item.get("externalPath") or "").strip()
+        published_at = _parse_workday_posted_on(item.get("postedOn"), now_utc=now)
+        if not (title and ext_path and published_at):
+            continue
+
+        loc_str = str(item.get("locationsText") or "India").strip()
+        # Workday sometimes returns "2 Locations" in list view; treat as India since queried with searchText='India'
+        if re.match(r"^\d+\s+locations?$", loc_str, re.IGNORECASE):
+            loc_str = "India (Multiple Locations)"
+
+        bullet_fields = item.get("bulletFields") or []
+        req_id = str(bullet_fields[0]).strip() if bullet_fields else hashlib.sha1(ext_path.encode("utf-8")).hexdigest()[:12]
+        job_url = f"{base_host}/{site}{ext_path}"
+        description = ""
+
+        # Fetch full detail JSON only for recent, role-matching postings
+        if published_at >= cutoff and matches_role(title) and detail_fetches < 12:
+            detail_fetches += 1
+            detail_url = f"{base_host}/wday/cxs/{tenant}/{site}{ext_path}"
+            try:
+                d_resp = session.get(detail_url, timeout=REQUEST_TIMEOUT)
+                if d_resp.status_code == 200:
+                    info = d_resp.json().get("jobPostingInfo") or {}
+                    if info.get("location"):
+                        loc_str = str(info["location"]).strip()
+                    if info.get("externalUrl"):
+                        job_url = str(info["externalUrl"]).strip()
+                    if info.get("jobDescription"):
+                        description = strip_html(str(info["jobDescription"]))
+                    if info.get("startDate"):
+                        parsed_start = parse_iso_datetime(str(info["startDate"]))
+                        if parsed_start:
+                            published_at = parsed_start
+            except requests.RequestException:
+                pass
+
+        results.append(
+            JobPosting(
+                job_id=f"workday:{tenant}:{req_id}",
+                ats="workday",
+                company=company,
+                slug=tenant,
+                title=title,
+                location=loc_str,
+                url=job_url,
+                published_at=published_at,
+                description=description,
+            )
+        )
+    return results
+
+
+def fetch_company_jobs(entry: Dict[str, str], max_age_hours: int = 168) -> List[JobPosting]:
     """Fetch all jobs for a single company config entry with graceful error handling."""
     company = entry["name"]
     ats = entry["ats"].lower().strip()
@@ -344,6 +566,12 @@ def fetch_company_jobs(entry: Dict[str, str]) -> List[JobPosting]:
             return _fetch_lever(company, slug, session)
         if ats == "ashby":
             return _fetch_ashby(company, slug, session)
+        if ats == "workable":
+            return _fetch_workable(company, slug, session)
+        if ats == "smartrecruiters":
+            return _fetch_smartrecruiters(company, slug, session, max_age_hours=max_age_hours)
+        if ats == "workday":
+            return _fetch_workday(company, slug, session, max_age_hours=max_age_hours)
         logger.warning("Unsupported ATS '%s' for %s; skipping.", ats, company)
         return []
     except requests.HTTPError as exc:
@@ -378,10 +606,21 @@ def matches_location(location: str, title: str = "") -> bool:
     return False
 
 
+# Explicit YOE range inside a job title (e.g. "7 to 8 yrs", "5+ years")
+TITLE_YOE_PATTERN = re.compile(r"(?:^|[^0-9])(\d{1,2})\s*(?:\+|to|-|–)\s*(?:\d{1,2}\s*)?(?:years?|yrs?)\b", re.IGNORECASE)
+
+
 def matches_experience(title: str, description: str) -> bool:
     """Return True for 0-3 YOE roles; exclude Staff/Principal/Lead/Manager/Director/Senior/5+ YOE."""
     if SENIORITY_EXCLUDE_PATTERN.search(title):
         return False
+
+    for match in TITLE_YOE_PATTERN.finditer(title):
+        try:
+            if 5 <= int(match.group(1)) <= 25:
+                return False
+        except ValueError:
+            continue
 
     # Inspect explicit minimum YOE mentions in the description; reject if >= 5 years required
     for match in YOE_REQUIREMENT_PATTERN.finditer(description):
@@ -669,18 +908,85 @@ def _fetch_remoteok(session: requests.Session) -> List[JobPosting]:
     return results
 
 
-def fetch_global_public_feeds() -> List[JobPosting]:
-    """Fetch jobs across all 4 zero-key global public multi-company tech feeds."""
+def _fetch_adzuna_india(session: requests.Session, max_age_hours: int = 48) -> List[JobPosting]:
+    """
+    Fetch fresh India SWE/Backend/AI postings from Adzuna official India API
+    (optional free tier: 250 calls/day via ADZUNA_APP_ID & ADZUNA_APP_KEY).
+    """
+    app_id = os.getenv("ADZUNA_APP_ID", "").strip()
+    app_key = os.getenv("ADZUNA_APP_KEY", "").strip()
+    if not (app_id and app_key):
+        logger.info("ADZUNA_APP_ID / ADZUNA_APP_KEY not set; skipping Adzuna India API.")
+        return []
+
+    max_days_old = max(1, (max_age_hours + 23) // 24)
+    queries = ["software engineer", "backend engineer", "ai engineer"]
+    seen_ids = set()
+    results: List[JobPosting] = []
+
+    for q in queries:
+        try:
+            resp = session.get(
+                "https://api.adzuna.com/v1/api/jobs/in/search/1",
+                params={
+                    "app_id": app_id,
+                    "app_key": app_key,
+                    "what": q,
+                    "results_per_page": 30,
+                    "max_days_old": max_days_old,
+                    "sort_by": "date",
+                },
+                timeout=REQUEST_TIMEOUT,
+            )
+            resp.raise_for_status()
+            items = resp.json().get("results", [])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Adzuna India query '%s' failed: %s", q, exc)
+            continue
+
+        for item in items:
+            raw_id = str(item.get("id") or "").strip()
+            if not raw_id or raw_id in seen_ids:
+                continue
+            seen_ids.add(raw_id)
+            title = str(item.get("title") or "").strip()
+            company = str((item.get("company") or {}).get("display_name") or "Unknown").strip()
+            loc = str((item.get("location") or {}).get("display_name") or "India").strip()
+            job_url = str(item.get("redirect_url") or "").strip()
+            published_at = parse_iso_datetime(item.get("created"))
+            if not (title and job_url and published_at):
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-") or "adzuna"
+            description = strip_html(str(item.get("description") or ""))
+            results.append(
+                JobPosting(
+                    job_id=f"adzuna:{slug}:{raw_id}",
+                    ats="adzuna",
+                    company=company,
+                    slug=slug,
+                    title=title,
+                    location=loc,
+                    url=job_url,
+                    published_at=published_at,
+                    description=description,
+                )
+            )
+    return results
+
+
+def fetch_global_public_feeds(max_age_hours: int = 48) -> List[JobPosting]:
+    """Fetch jobs across all global public multi-company tech feeds + optional Adzuna India API."""
     session = requests.Session()
     session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
     feeds = [
-        ("Himalayas", _fetch_himalayas),
-        ("Jobicy", _fetch_jobicy),
-        ("Remotive", _fetch_remotive),
-        ("RemoteOK", _fetch_remoteok),
+        ("Himalayas", lambda s: _fetch_himalayas(s)),
+        ("Jobicy", lambda s: _fetch_jobicy(s)),
+        ("Remotive", lambda s: _fetch_remotive(s)),
+        ("RemoteOK", lambda s: _fetch_remoteok(s)),
+        ("Adzuna India", lambda s: _fetch_adzuna_india(s, max_age_hours=max_age_hours)),
     ]
     collected: List[JobPosting] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
         future_map = {executor.submit(fn, session): name for name, fn in feeds}
         for future in concurrent.futures.as_completed(future_map):
             name = future_map[future]
@@ -716,7 +1022,7 @@ def fetch_and_select_jobs(
         else os.getenv("MAX_AGE_HOURS", filters.get("max_age_hours", 48))
     )
 
-    # Optionally discover brand-new public Greenhouse/Lever/Ashby boards across the entire web via SERPER_API_KEY
+    # Optionally discover brand-new public ATS boards across all 6 platforms via SERPER_API_KEY
     existing_keys = {(c["ats"].lower().strip(), c["slug"].lower().strip()) for c in companies}
     discovered_companies = discover_live_ats_companies(
         existing_keys=existing_keys,
@@ -726,7 +1032,10 @@ def fetch_and_select_jobs(
 
     all_jobs: List[JobPosting] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_map = {executor.submit(fetch_company_jobs, c): c["name"] for c in all_target_companies}
+        future_map = {
+            executor.submit(fetch_company_jobs, c, effective_max_age): c["name"]
+            for c in all_target_companies
+        }
         for future in concurrent.futures.as_completed(future_map):
             company_name = future_map[future]
             try:
@@ -737,7 +1046,7 @@ def fetch_and_select_jobs(
                 logger.warning("Worker failed for %s: %s", company_name, exc)
 
     if include_global_feeds:
-        all_jobs.extend(fetch_global_public_feeds())
+        all_jobs.extend(fetch_global_public_feeds(max_age_hours=effective_max_age))
 
     state = load_seen_jobs(state_path)
     selected = filter_and_rank_jobs(

@@ -7,7 +7,7 @@ Daily GitHub Actions pipeline (runs at **7:30 AM IST / `0 2 * * *` UTC**) that d
 ```text
 job-tailor-bot/
 ├── .github/workflows/daily_jobs.yml   # Daily 7:30 AM IST schedule + artifact upload + state commit
-├── config/companies.yaml              # 29 live-verified India/Remote-hiring companies (Greenhouse, Lever, Ashby)
+├── config/companies.yaml              # 66 live-verified India/Remote-hiring companies (Greenhouse, Lever, Ashby)
 ├── data/experience_bank.example.md    # Public template (copy to gitignored data/experience_bank.md)
 ├── state/seen_jobs.json               # Persistent deduplication ledger
 ├── src/

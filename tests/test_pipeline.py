@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_companies_yaml_seeded_across_all_ats() -> None:
     companies, core_stack, filters = load_companies_config(ROOT / "config" / "companies.yaml")
-    assert 25 <= len(companies) <= 30
+    assert len(companies) >= 60
     ats_types = {c["ats"] for c in companies}
     assert ats_types == {"greenhouse", "lever", "ashby"}
     assert "MCP" in core_stack and "AI Agents" in core_stack

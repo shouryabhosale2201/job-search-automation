@@ -1,4 +1,4 @@
-# Target companies using public ATS JSON APIs (all 29 slugs verified live)
+# Target companies using public ATS JSON APIs (all 66 slugs verified live for India / Global Remote)
 # Supported ats values: greenhouse | lever | ashby
 #
 # Endpoints used by src/fetch_jobs.py:
@@ -7,11 +7,11 @@
 #   ashby:      https://api.ashbyhq.com/posting-api/job-board/{slug}
 
 companies:
-  # --- Greenhouse (13) ---
+  # --- Greenhouse (35) ---
   - name: Databricks
     ats: greenhouse
     slug: databricks
-    region_hint: Bengaluru / India
+    region_hint: Bengaluru / Mumbai / Remote India
   - name: Stripe
     ats: greenhouse
     slug: stripe
@@ -23,7 +23,7 @@ companies:
   - name: MongoDB
     ats: greenhouse
     slug: mongodb
-    region_hint: Bengaluru / India / Remote
+    region_hint: Bengaluru / Gurugram / Remote
   - name: Coinbase
     ats: greenhouse
     slug: coinbase
@@ -43,7 +43,7 @@ companies:
   - name: Twilio
     ats: greenhouse
     slug: twilio
-    region_hint: Bengaluru / Remote
+    region_hint: Bengaluru / Remote India
   - name: Addepar
     ats: greenhouse
     slug: addepar1
@@ -60,8 +60,96 @@ companies:
     ats: greenhouse
     slug: deepintent
     region_hint: Pune / India
+  - name: Smartsheet
+    ats: greenhouse
+    slug: smartsheet
+    region_hint: Bengaluru / Remote India
+  - name: Fivetran
+    ats: greenhouse
+    slug: fivetran
+    region_hint: Bengaluru / India
+  - name: Contentstack
+    ats: greenhouse
+    slug: contentstack
+    region_hint: Pune / Mumbai / Remote India
+  - name: Okta
+    ats: greenhouse
+    slug: okta
+    region_hint: Bengaluru / India
+  - name: Zscaler
+    ats: greenhouse
+    slug: zscaler
+    region_hint: Bengaluru / Pune / Hyderabad
+  - name: PubMatic
+    ats: greenhouse
+    slug: pubmatic
+    region_hint: Pune / India
+  - name: Glean
+    ats: greenhouse
+    slug: gleanwork
+    region_hint: Bengaluru / AI
+  - name: Druva
+    ats: greenhouse
+    slug: druva
+    region_hint: Pune / India
+  - name: Wikimedia
+    ats: greenhouse
+    slug: wikimedia
+    region_hint: Global Remote
+  - name: Airbnb
+    ats: greenhouse
+    slug: airbnb
+    region_hint: Bengaluru / India
+  - name: New Relic
+    ats: greenhouse
+    slug: newrelic
+    region_hint: Bengaluru / Hyderabad
+  - name: Elastic
+    ats: greenhouse
+    slug: elastic
+    region_hint: Remote India / Global Remote
+  - name: Commvault
+    ats: greenhouse
+    slug: commvault
+    region_hint: Bengaluru / Hyderabad
+  - name: Groww
+    ats: greenhouse
+    slug: groww
+    region_hint: Bengaluru / India
+  - name: Anthropic
+    ats: greenhouse
+    slug: anthropic
+    region_hint: Bengaluru / India / AI
+  - name: Datadog
+    ats: greenhouse
+    slug: datadog
+    region_hint: Bengaluru / India
+  - name: Mixpanel
+    ats: greenhouse
+    slug: mixpanel
+    region_hint: Bengaluru / India
+  - name: LaunchDarkly
+    ats: greenhouse
+    slug: launchdarkly
+    region_hint: Remote / India
+  - name: Adyen
+    ats: greenhouse
+    slug: adyen
+    region_hint: Bengaluru / India
+  - name: Asana
+    ats: greenhouse
+    slug: asana
+    region_hint: India / Remote
+  - name: Duolingo
+    ats: greenhouse
+    slug: duolingo
+    region_hint: India / Remote
+  - name: Scale AI
+    ats: greenhouse
+    slug: scaleai
+    region_hint: India / Remote / AI
 
-  # --- Lever (6) ---
+  # --- Lever (10) ---
   - name: Paytm
     ats: lever
     slug: paytm
@@ -86,8 +174,68 @@ companies:
     ats: lever
     slug: cred
     region_hint: Bengaluru
+  - name: FamPay
+    ats: lever
+    slug: fampay
+    region_hint: Bengaluru
+  - name: Coupa
+    ats: lever
+    slug: coupa
+    region_hint: Pune / Hyderabad / India
+  - name: Mindtickle
+    ats: lever
+    slug: mindtickle
+    region_hint: Pune / India
+  - name: Outreach
+    ats: lever
+    slug: outreach
+    region_hint: India / Remote
 
-  # --- Ashby (10) ---
+  # --- Ashby (21) ---
+  - name: Sarvam AI
+    ats: ashby
+    slug: sarvam
+    region_hint: Bengaluru / India / AI
+  - name: Composio
+    ats: ashby
+    slug: composio
+    region_hint: Bengaluru / AI / MCP
+  - name: OpenAI
+    ats: ashby
+    slug: openai
+    region_hint: India / Remote / AI
+  - name: Snowflake
+    ats: ashby
+    slug: snowflake
+    region_hint: Pune / Bengaluru / India
+  - name: ClickHouse
+    ats: ashby
+    slug: clickhouse
+    region_hint: India / Global Remote
+  - name: Harvey
+    ats: ashby
+    slug: harvey
+    region_hint: India / Remote / AI
+  - name: Cerebras
+    ats: ashby
+    slug: cerebras
+    region_hint: Bengaluru / AI
+  - name: Cognition
+    ats: ashby
+    slug: cognition
+    region_hint: Remote / AI
+  - name: Deepgram
+    ats: ashby
+    slug: deepgram
+    region_hint: Remote / AI
+  - name: Replit
+    ats: ashby
+    slug: replit
+    region_hint: Remote / AI
+  - name: Prefect
+    ats: ashby
+    slug: prefect
+    region_hint: Remote
   - name: Notion
     ats: ashby
     slug: notion
@@ -103,11 +251,11 @@ companies:
   - name: ElevenLabs
     ats: ashby
     slug: elevenlabs
-    region_hint: Global Remote
+    region_hint: Global Remote / India
   - name: Supabase
     ats: ashby
     slug: supabase
-    region_hint: Global Remote
+    region_hint: Global Remote / APAC
   - name: Render
     ats: ashby
     slug: render

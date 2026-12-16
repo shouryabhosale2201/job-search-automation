@@ -22,21 +22,40 @@ ATS_URL_PATTERNS: List[Tuple[str, re.Pattern]] = [
 # Non-company path segments to ignore
 IGNORED_SLUGS = {"embed", "jobs", "search", "careers", "apply", "api", "v1", "v0", "postings"}
 
+# 6 targeted queries (3 India hubs + 3 Global Remote AI/SWE) across Greenhouse, Lever, and Ashby.
+# On Serper.dev, num=100 costs the exact same 2 credits/query as num=20 (12 credits/day -> ~208 days free).
 DISCOVERY_QUERIES: List[str] = [
+    # --- Dedicated India-Hub Queries (Pune / Bengaluru / Hyderabad / Mumbai / India) ---
     (
         '(site:boards.greenhouse.io OR site:job-boards.greenhouse.io) '
-        '("India" OR "Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Remote") '
+        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Mumbai" OR "India") '
         '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
     ),
     (
         'site:jobs.lever.co '
-        '("India" OR "Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Remote") '
+        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Mumbai" OR "India") '
         '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
     ),
     (
         'site:jobs.ashbyhq.com '
-        '("India" OR "Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Remote") '
+        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Mumbai" OR "India") '
         '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
+    ),
+    # --- Dedicated Global Remote & AI/Agent Queries ---
+    (
+        '(site:boards.greenhouse.io OR site:job-boards.greenhouse.io) '
+        '("Remote" OR "Anywhere" OR "APAC") '
+        '("AI Engineer" OR "LLM" OR "MCP" OR "Node.js" OR "Python" OR "Software Engineer")'
+    ),
+    (
+        'site:jobs.lever.co '
+        '("Remote" OR "Anywhere" OR "APAC") '
+        '("AI Engineer" OR "LLM" OR "MCP" OR "Node.js" OR "Python" OR "Software Engineer")'
+    ),
+    (
+        'site:jobs.ashbyhq.com '
+        '("Remote" OR "Anywhere" OR "APAC") '
+        '("AI Engineer" OR "LLM" OR "MCP" OR "Node.js" OR "Python" OR "Software Engineer")'
     ),
 ]
 
@@ -64,11 +83,12 @@ def _build_tbs_param(max_age_hours: int) -> str:
 def discover_live_ats_companies(
     existing_keys: Set[Tuple[str, str]],
     max_age_hours: int = 48,
-    max_results_per_query: int = 20,
+    max_results_per_query: int = 100,
+    max_discovered_boards: int = 80,
 ) -> List[Dict[str, str]]:
     """
     Search across ALL public Greenhouse, Lever, and Ashby boards on the web using
-    Serper.dev Google Search API (free tier: 2,500 queries/month, optional via SERPER_API_KEY).
+    Serper.dev Google Search API (free tier: 2,500 credits, optional via SERPER_API_KEY).
 
     Returns newly discovered company entries [{name, ats, slug}] not already in companies.yaml.
     """
@@ -87,6 +107,8 @@ def discover_live_ats_companies(
     }
 
     for query in DISCOVERY_QUERIES:
+        if len(discovered) >= max_discovered_boards:
+            break
         try:
             resp = requests.post(
                 SERPER_ENDPOINT,
@@ -101,6 +123,8 @@ def discover_live_ats_companies(
             continue
 
         for item in payload.get("organic", []):
+            if len(discovered) >= max_discovered_boards:
+                break
             link = str(item.get("link") or "")
             ats, slug = extract_ats_slug_from_url(link)
             if not (ats and slug):

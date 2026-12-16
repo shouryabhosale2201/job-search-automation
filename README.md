@@ -12,7 +12,8 @@ job-tailor-bot/
 ├── state/seen_jobs.json               # Persistent deduplication ledger
 ├── src/
 │   ├── models.py                      # Pydantic schemas for ATS postings & structured LLM output
-│   ├── fetch_jobs.py                  # Concurrent ATS fetcher, 0-3 YOE/India/Remote filter, hybrid scorer
+│   ├── discover_ats.py                # Optional web-wide Greenhouse/Lever/Ashby board discovery (Serper)
+│   ├── fetch_jobs.py                  # Concurrent ATS + global feed fetcher (Himalayas/Jobicy/Remotive/RemoteOK)
 │   ├── semantic_ranker.py             # Hybrid semantic JD ranker (Gemini embeddings + TF-IDF fallback)
 │   ├── tailor.py                      # 1-by-1 isolated Gemini/Anthropic structured tailoring + audit retry
 │   ├── verify.py                      # Deterministic zero-fabrication audit gate (tools + metrics)
@@ -63,9 +64,10 @@ Open **Settings → Secrets and variables → Actions** and configure:
 | `GEMINI_API_KEY` | Required if `LLM_PROVIDER=gemini` (default) | Google Gemini API key (`google-genai`) |
 | `ANTHROPIC_API_KEY` | Required if `LLM_PROVIDER=anthropic` | Anthropic Claude API key (`anthropic`) |
 
-### Optional Notification Secrets
+### Optional Discovery & Notification Secrets
 | Secret | Required? | Purpose |
 | :--- | :--- | :--- |
+| `SERPER_API_KEY` | Optional (Recommended) | Searches ALL public Greenhouse, Lever & Ashby boards across the web (free tier: 2,500 searches/mo at serper.dev) |
 | `TELEGRAM_BOT_TOKEN` | Optional | Telegram Bot API token for daily digest alerts |
 | `TELEGRAM_CHAT_ID` | Optional | Target Telegram chat/user ID |
 | `SLACK_WEBHOOK_URL` | Optional | Slack Incoming Webhook URL for daily digest posts |

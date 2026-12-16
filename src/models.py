@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field, field_validator
 class JobPosting(BaseModel):
     """Normalized job posting fetched from Greenhouse, Lever, or Ashby."""
 
-    job_id: str = Field(..., description="Globally unique ID: '<ats>:<slug>:<raw_id>'")
-    ats: Literal["greenhouse", "lever", "ashby"]
+    job_id: str = Field(..., description="Globally unique ID: '<source>:<slug>:<raw_id>'")
+    ats: Literal["greenhouse", "lever", "ashby", "himalayas", "jobicy", "remotive", "remoteok"]
     company: str
     slug: str
     title: str

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import html
 import json
 import logging
@@ -14,6 +15,7 @@ import requests
 import yaml
 from bs4 import BeautifulSoup
 
+from src.discover_ats import discover_live_ats_companies
 from src.models import JobPosting
 from src.semantic_ranker import compute_semantic_similarities
 
@@ -67,13 +69,17 @@ STACK_PATTERNS: Dict[str, re.Pattern] = {
     "C++": re.compile(r"c\+\+", re.IGNORECASE),
 }
 
-# Role title allowlist (Software, Backend, Full-Stack, AI/GenAI Engineer)
+# Role title allowlist (Software, Backend, Full-Stack, AI/GenAI, Founding, Platform, Frontend Engineer)
 ROLE_INCLUDE_PATTERNS: List[re.Pattern] = [
     re.compile(r"\bsoftware\s+(?:development\s+)?engineer\b", re.IGNORECASE),
     re.compile(r"\bsde\b", re.IGNORECASE),
     re.compile(r"\bback[-\s]?end\s+(?:software\s+)?(?:engineer|developer)\b", re.IGNORECASE),
     re.compile(r"\bfull[-\s]?stack\s+(?:software\s+)?(?:engineer|developer)\b", re.IGNORECASE),
-    re.compile(r"\b(?:ai|gen\s*ai|generative\s+ai|applied\s+ai|llm|agentic\s+ai)\s+(?:software\s+)?engineer\b", re.IGNORECASE),
+    re.compile(r"\bfront[-\s]?end\s+(?:software\s+)?(?:engineer|developer)\b", re.IGNORECASE),
+    re.compile(r"\b(?:ai|gen\s*ai|generative\s+ai|applied\s+ai|llm|agentic\s+ai|ml)\s+(?:software\s+|platform\s+)?(?:engineer|developer)\b", re.IGNORECASE),
+    re.compile(r"\bforward\s+deployed\s+(?:software\s+)?engineer\b", re.IGNORECASE),
+    re.compile(r"\bfounding\s+(?:software\s+|ai\s+|full[-\s]?stack\s+|backend\s+)?engineer\b", re.IGNORECASE),
+    re.compile(r"\bmember\s+of\s+technical\s+staff\b", re.IGNORECASE),
     re.compile(r"\bproduct\s+engineer\b", re.IGNORECASE),
     re.compile(r"\bplatform\s+(?:software\s+)?engineer\b", re.IGNORECASE),
 ]
@@ -106,8 +112,9 @@ INDIA_LOCATION_PATTERN = re.compile(
 
 # Strictly allow Global/Worldwide/Anywhere/APAC/unqualified Remote (avoid country-locked remote like "Remote, Israel")
 UNQUALIFIED_OR_GLOBAL_REMOTE_PATTERN = re.compile(
-    r"^(?:fully\s+)?remote(?:\s*[-/,()]*\s*(?:global|worldwide|anywhere|distributed|international|apac|work\s+from\s+anywhere))?$"
-    r"|\b(?:global\s+remote|remote\s*[-–/:(]\s*(?:global|worldwide|anywhere|apac)|worldwide|anywhere\s+in\s+the\s+world|distributed\s+team)\b",
+    r"^(?:fully\s+)?(?:remote|anywhere|worldwide|global|apac|asia|distributed)"
+    r"(?:\s*[-–/,()]*\s*(?:global|worldwide|anywhere|distributed|international|apac|asia|remote|work\s+from\s+anywhere))*$"
+    r"|\b(?:global\s+remote|remote\s*[-–/:(]\s*(?:global|worldwide|anywhere|apac|asia)|worldwide|anywhere|distributed\s+team)\b",
     re.IGNORECASE,
 )
 
@@ -115,7 +122,7 @@ UNQUALIFIED_OR_GLOBAL_REMOTE_PATTERN = re.compile(
 NON_INDIA_REMOTE_RESTRICTIONS = re.compile(
     r"\b(?:us|u\.s\.|u\.s\.a\.|usa|united\s+states|north\s+america|americas|canada|uk|u\.k\.|united\s+kingdom|"
     r"europe|eu|emea|latam|latin\s+america|brazil|mexico|germany|france|spain|poland|ireland|israel|"
-    r"netherlands|australia|new\s+zealand|japan|singapore|san\s+francisco|new\s+york|seattle|austin|boston|london|berlin|toronto)\b",
+    r"netherlands|australia|new\s+zealand|japan|singapore|philippines|indonesia|san\s+francisco|new\s+york|seattle|austin|boston|london|berlin|toronto)\b",
     re.IGNORECASE,
 )
 
@@ -365,7 +372,7 @@ def matches_location(location: str, title: str = "") -> bool:
         return True
     cleaned_loc = re.sub(r"\s+", " ", location.strip())
     if UNQUALIFIED_OR_GLOBAL_REMOTE_PATTERN.search(cleaned_loc):
-        if NON_INDIA_REMOTE_RESTRICTIONS.search(cleaned_loc):
+        if NON_INDIA_REMOTE_RESTRICTIONS.search(combined):
             return False
         return True
     return False
@@ -492,16 +499,211 @@ def filter_and_rank_jobs(
     return shortlist[:max_jobs]
 
 
+def _fetch_himalayas(session: requests.Session, max_items: int = 160) -> List[JobPosting]:
+    """Fetch recent global remote jobs across thousands of startups via Himalayas public API."""
+    results: List[JobPosting] = []
+    for offset in range(0, max_items, 20):
+        try:
+            resp = session.get(
+                f"https://himalayas.app/jobs/api?limit=20&offset={offset}",
+                timeout=REQUEST_TIMEOUT,
+            )
+            resp.raise_for_status()
+            jobs = resp.json().get("jobs", [])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Error fetching Himalayas offset=%d: %s", offset, exc)
+            break
+        if not jobs:
+            break
+        for item in jobs:
+            raw_id = str(item.get("guid") or item.get("applicationLink") or "").strip()
+            title = str(item.get("title") or "").strip()
+            company = str(item.get("companyName") or "").strip()
+            slug = str(item.get("companySlug") or re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-") or "himalayas")
+            job_url = str(item.get("applicationLink") or item.get("guid") or "").strip()
+            pub_ts = item.get("pubDate")
+            if not (raw_id and title and company and job_url and pub_ts):
+                continue
+            published_at = datetime.fromtimestamp(float(pub_ts), tz=timezone.utc)
+            locs = item.get("locationRestrictions") or []
+            location_str = " / ".join(str(x) for x in locs if x) if locs else "Remote (Global)"
+            description = strip_html(item.get("description") or item.get("excerpt") or "")
+            stable_id = hashlib.sha1(raw_id.encode("utf-8")).hexdigest()[:12]
+            results.append(
+                JobPosting(
+                    job_id=f"himalayas:{slug}:{stable_id}",
+                    ats="himalayas",
+                    company=company,
+                    slug=slug,
+                    title=title,
+                    location=location_str,
+                    url=job_url,
+                    published_at=published_at,
+                    description=description,
+                )
+            )
+    return results
+
+
+def _fetch_jobicy(session: requests.Session) -> List[JobPosting]:
+    """Fetch recent global remote dev jobs via Jobicy public JSON API."""
+    results: List[JobPosting] = []
+    try:
+        resp = session.get(
+            "https://jobicy.com/api/v2/remote-jobs?count=50&industry=dev",
+            timeout=REQUEST_TIMEOUT,
+        )
+        resp.raise_for_status()
+        jobs = resp.json().get("jobs", [])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Error fetching Jobicy global feed: %s", exc)
+        return []
+
+    for item in jobs:
+        raw_id = str(item.get("id") or "").strip()
+        title = html.unescape(str(item.get("jobTitle") or "")).strip()
+        company = html.unescape(str(item.get("companyName") or "")).strip()
+        slug = str(item.get("companySlug") or re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-") or "jobicy")
+        job_url = str(item.get("url") or "").strip()
+        published_at = parse_iso_datetime(item.get("pubDate"))
+        if not (raw_id and title and company and job_url and published_at):
+            continue
+        location_str = html.unescape(str(item.get("jobGeo") or "Anywhere")).strip()
+        description = strip_html(item.get("jobDescription") or item.get("jobExcerpt") or "")
+        results.append(
+            JobPosting(
+                job_id=f"jobicy:{slug}:{raw_id}",
+                ats="jobicy",
+                company=company,
+                slug=slug,
+                title=title,
+                location=location_str,
+                url=job_url,
+                published_at=published_at,
+                description=description,
+            )
+        )
+    return results
+
+
+def _fetch_remotive(session: requests.Session) -> List[JobPosting]:
+    """Fetch recent global remote software dev jobs via Remotive public JSON API."""
+    results: List[JobPosting] = []
+    try:
+        resp = session.get(
+            "https://remotive.com/api/remote-jobs?category=software-dev",
+            timeout=REQUEST_TIMEOUT,
+        )
+        resp.raise_for_status()
+        jobs = resp.json().get("jobs", [])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Error fetching Remotive global feed: %s", exc)
+        return []
+
+    for item in jobs:
+        raw_id = str(item.get("id") or "").strip()
+        title = str(item.get("title") or "").strip()
+        company = str(item.get("company_name") or "").strip()
+        slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-") or "remotive"
+        job_url = str(item.get("url") or "").strip()
+        published_at = parse_iso_datetime(item.get("publication_date"))
+        if not (raw_id and title and company and job_url and published_at):
+            continue
+        location_str = str(item.get("candidate_required_location") or "Worldwide").strip()
+        description = strip_html(item.get("description") or "")
+        results.append(
+            JobPosting(
+                job_id=f"remotive:{slug}:{raw_id}",
+                ats="remotive",
+                company=company,
+                slug=slug,
+                title=title,
+                location=location_str,
+                url=job_url,
+                published_at=published_at,
+                description=description,
+            )
+        )
+    return results
+
+
+def _fetch_remoteok(session: requests.Session) -> List[JobPosting]:
+    """Fetch recent global remote tech jobs via RemoteOK public JSON API."""
+    results: List[JobPosting] = []
+    try:
+        resp = session.get("https://remoteok.com/api", timeout=REQUEST_TIMEOUT)
+        resp.raise_for_status()
+        payload = resp.json()
+        jobs = payload[1:] if isinstance(payload, list) and len(payload) > 1 else []
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Error fetching RemoteOK global feed: %s", exc)
+        return []
+
+    for item in jobs:
+        if not isinstance(item, dict):
+            continue
+        raw_id = str(item.get("id") or "").strip()
+        title = str(item.get("position") or "").strip()
+        company = str(item.get("company") or "").strip()
+        slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-") or "remoteok"
+        job_url = str(item.get("apply_url") or item.get("url") or "").strip()
+        epoch = item.get("epoch")
+        if not (raw_id and title and company and job_url and epoch):
+            continue
+        published_at = datetime.fromtimestamp(float(epoch), tz=timezone.utc)
+        location_str = str(item.get("location") or "Remote (Global)").strip()
+        description = strip_html(item.get("description") or "")
+        results.append(
+            JobPosting(
+                job_id=f"remoteok:{slug}:{raw_id}",
+                ats="remoteok",
+                company=company,
+                slug=slug,
+                title=title,
+                location=location_str,
+                url=job_url,
+                published_at=published_at,
+                description=description,
+            )
+        )
+    return results
+
+
+def fetch_global_public_feeds() -> List[JobPosting]:
+    """Fetch jobs across all 4 zero-key global public multi-company tech feeds."""
+    session = requests.Session()
+    session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
+    feeds = [
+        ("Himalayas", _fetch_himalayas),
+        ("Jobicy", _fetch_jobicy),
+        ("Remotive", _fetch_remotive),
+        ("RemoteOK", _fetch_remoteok),
+    ]
+    collected: List[JobPosting] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+        future_map = {executor.submit(fn, session): name for name, fn in feeds}
+        for future in concurrent.futures.as_completed(future_map):
+            name = future_map[future]
+            try:
+                items = future.result()
+                logger.info("Fetched %d postings from global feed %s", len(items), name)
+                collected.extend(items)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Global feed %s failed: %s", name, exc)
+    return collected
+
+
 def fetch_and_select_jobs(
     config_path: Path,
     state_path: Path,
     max_jobs: Optional[int] = None,
     max_age_hours: Optional[int] = None,
-    max_workers: int = 8,
+    max_workers: int = 12,
     profile_text: Optional[str] = None,
     allow_semantic_api: bool = True,
+    include_global_feeds: bool = True,
 ) -> List[JobPosting]:
-    """End-to-end ATS fetch, filter, hybrid score, deduplicate, and select top jobs."""
+    """End-to-end ATS + web-discovered boards + global feeds fetch, filter, hybrid score, deduplicate, and select top jobs."""
     companies, core_stack, filters = load_companies_config(config_path)
     effective_max_jobs = int(
         max_jobs
@@ -514,9 +716,17 @@ def fetch_and_select_jobs(
         else os.getenv("MAX_AGE_HOURS", filters.get("max_age_hours", 48))
     )
 
+    # Optionally discover brand-new public Greenhouse/Lever/Ashby boards across the entire web via SERPER_API_KEY
+    existing_keys = {(c["ats"].lower().strip(), c["slug"].lower().strip()) for c in companies}
+    discovered_companies = discover_live_ats_companies(
+        existing_keys=existing_keys,
+        max_age_hours=effective_max_age,
+    )
+    all_target_companies = list(companies) + discovered_companies
+
     all_jobs: List[JobPosting] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_map = {executor.submit(fetch_company_jobs, c): c["name"] for c in companies}
+        future_map = {executor.submit(fetch_company_jobs, c): c["name"] for c in all_target_companies}
         for future in concurrent.futures.as_completed(future_map):
             company_name = future_map[future]
             try:
@@ -525,6 +735,9 @@ def fetch_and_select_jobs(
                 all_jobs.extend(company_jobs)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Worker failed for %s: %s", company_name, exc)
+
+    if include_global_feeds:
+        all_jobs.extend(fetch_global_public_feeds())
 
     state = load_seen_jobs(state_path)
     selected = filter_and_rank_jobs(
@@ -537,9 +750,10 @@ def fetch_and_select_jobs(
         allow_semantic_api=allow_semantic_api,
     )
     logger.info(
-        "Selected %d top jobs (from %d total fetched, window=%dh, limit=%d).",
+        "Selected %d top jobs (from %d total fetched across %d ATS boards + global feeds, window=%dh, limit=%d).",
         len(selected),
         len(all_jobs),
+        len(all_target_companies),
         effective_max_age,
         effective_max_jobs,
     )

@@ -75,6 +75,7 @@ jobs:
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL || 'claude-3-5-sonnet-latest' }}
           MAX_JOBS: ${{ github.event.inputs.max_jobs || vars.MAX_JOBS || '5' }}
           MAX_AGE_HOURS: ${{ github.event.inputs.max_age_hours || vars.MAX_AGE_HOURS || '48' }}
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

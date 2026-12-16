@@ -7,6 +7,7 @@ from unittest.mock import patch
 from docx import Document
 from docx.oxml.ns import qn
 
+from src.discover_ats import extract_ats_slug_from_url
 from src.fetch_jobs import (
     filter_and_rank_jobs,
     load_companies_config,
@@ -63,6 +64,9 @@ def test_job_filters_and_deduplication() -> None:
     assert matches_location("Pune, India")
     assert matches_location("Remote (Global)")
     assert matches_location("Remote - India")
+    assert matches_location("Anywhere")
+    assert matches_location("Worldwide")
+    assert not matches_location("Remote, APAC", "SecOps Engineer (New Zealand/Australia/Japan)")
     assert not matches_location("Remote - United States")
     assert not matches_location("Remote - US")
     assert not matches_location("Remote, Israel")
@@ -329,3 +333,11 @@ def test_hybrid_semantic_ranking() -> None:
     assert len(ranked) == 3
     assert all(j.semantic_method == "tfidf" for j in ranked)
     assert all(j.semantic_score > 0.0 for j in ranked)
+
+
+def test_web_wide_ats_url_extraction() -> None:
+    assert extract_ats_slug_from_url("https://boards.greenhouse.io/razorpay/jobs/12345") == ("greenhouse", "razorpay")
+    assert extract_ats_slug_from_url("https://job-boards.greenhouse.io/databricks/jobs/999") == ("greenhouse", "databricks")
+    assert extract_ats_slug_from_url("https://jobs.lever.co/meesho/abc-123") == ("lever", "meesho")
+    assert extract_ats_slug_from_url("https://jobs.ashbyhq.com/sarvam/def-456") == ("ashby", "sarvam")
+    assert extract_ats_slug_from_url("https://boards.greenhouse.io/embed/job_app?token=1") == ("", "")

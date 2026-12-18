@@ -9,6 +9,7 @@ from docx.oxml.ns import qn
 
 from src.discover_ats import extract_ats_slug_from_url
 from src.fetch_jobs import (
+    _extract_jobposting_jsonld,
     _parse_workday_posted_on,
     filter_and_rank_jobs,
     load_companies_config,
@@ -354,3 +355,20 @@ def test_web_wide_ats_url_extraction() -> None:
     assert (now - _parse_workday_posted_on("Posted Yesterday", now_utc=now)).days == 1
     assert (now - _parse_workday_posted_on("Posted 3 Days Ago", now_utc=now)).days == 3
     assert (now - _parse_workday_posted_on("Posted 30+ Days Ago", now_utc=now)).days >= 31
+
+
+def test_extract_jobposting_jsonld() -> None:
+    sample_html = (
+        '<html><head>'
+        '<script type="application/ld+json">{"@type": "BreadcrumbList"}</script>'
+        '<script type="application/ld+json">'
+        '{"@type": "JobPosting", "title": "Software Engineer", '
+        '"hiringOrganization": {"name": "Nokia"}, '
+        '"datePosted": "2026-12-17T00:00:00.000Z", '
+        '"description": "<p>Build Python and Node.js APIs.</p>"}'
+        '</script></head><body></body></html>'
+    )
+    parsed = _extract_jobposting_jsonld(sample_html)
+    assert parsed is not None
+    assert parsed["title"] == "Software Engineer"
+    assert parsed["hiringOrganization"]["name"] == "Nokia"

@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -974,19 +975,150 @@ def _fetch_adzuna_india(session: requests.Session, max_age_hours: int = 48) -> L
     return results
 
 
+INDIA_CITY_HUB_SOURCES: List[Tuple[str, str, str]] = [
+    ("jobsinblr", "https://jobsinblr.in", "/software-engineer-jobs/?exp=1-3"),
+    ("jobsinblr", "https://jobsinblr.in", "/ai-ml-jobs/?exp=1-3"),
+    ("jobsinblr", "https://jobsinblr.in", "/backend-developer-jobs/?exp=1-3"),
+    ("jobsinblr", "https://jobsinblr.in", "/full-stack-developer-jobs/?exp=1-3"),
+    ("hydjobs", "https://hydjobs.in", "/software-engineer-jobs/?exp=1-3"),
+    ("hydjobs", "https://hydjobs.in", "/ai-ml-jobs/?exp=1-3"),
+    ("jobsinbombay", "https://jobsinbombay.in", "/software-engineer-jobs/?exp=1-3"),
+]
+
+
+def _extract_jobposting_jsonld(html_text: str) -> Optional[Dict[str, Any]]:
+    """Extract the Schema.org JobPosting JSON-LD block from a public job detail page."""
+    soup = BeautifulSoup(html_text, "html.parser")
+    for script in soup.find_all("script", type="application/ld+json"):
+        raw = (script.string or "").strip()
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        items = data if isinstance(data, list) else [data]
+        for obj in items:
+            if isinstance(obj, dict) and obj.get("@type") == "JobPosting":
+                return obj
+    return None
+
+
+def _fetch_india_city_hubs(
+    session: requests.Session,
+    max_age_hours: int = 48,
+    max_detail_fetches: int = 25,
+) -> List[JobPosting]:
+    """
+    Politely fetch fresh 1-3 YOE India jobs from jobsinblr.in and sister city hubs
+    (hydjobs.in, jobsinbombay.in) via allowed public HTML + Schema.org JobPosting JSON-LD.
+    Strictly respects robots.txt (Allow: /, never touches /api/).
+    """
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=max(max_age_hours, 48))
+
+    # 1. Collect candidate job detail URLs from allowed category pages
+    candidate_links: List[Tuple[str, str, str, str]] = []  # (hub_key, base_url, raw_id, full_url)
+    seen_ids = set()
+
+    for hub_key, base_url, path in INDIA_CITY_HUB_SOURCES:
+        try:
+            resp = session.get(f"{base_url}{path}", timeout=REQUEST_TIMEOUT)
+            if resp.status_code != 200:
+                continue
+        except requests.RequestException as exc:
+            logger.debug("India hub listing failed (%s%s): %s", base_url, path, exc)
+            continue
+
+        soup = BeautifulSoup(resp.text, "html.parser")
+        for anchor in soup.find_all("a", href=True):
+            href = str(anchor["href"]).strip()
+            match = re.match(r"^/job/(\d+)/([^/?#]+)", href)
+            if not match:
+                continue
+            raw_id = match.group(1)
+            link_text = " ".join(anchor.get_text(" ", strip=True).split())
+            if not link_text or link_text.lower() == "view details":
+                continue
+            if raw_id in seen_ids:
+                continue
+            # Pre-filter by role + seniority before requesting the detail page
+            if not matches_role(link_text) or SENIORITY_EXCLUDE_PATTERN.search(link_text):
+                continue
+            seen_ids.add(raw_id)
+            candidate_links.append((hub_key, base_url, raw_id, f"{base_url}{href}"))
+
+    # 2. Fetch detail pages politely (capped at max_detail_fetches) and parse JobPosting JSON-LD
+    results: List[JobPosting] = []
+    for hub_key, _base_url, raw_id, detail_url in candidate_links[:max_detail_fetches]:
+        try:
+            time.sleep(0.15)
+            d_resp = session.get(detail_url, timeout=REQUEST_TIMEOUT)
+            if d_resp.status_code != 200:
+                continue
+        except requests.RequestException:
+            continue
+
+        ld = _extract_jobposting_jsonld(d_resp.text)
+        if not ld:
+            continue
+
+        title = str(ld.get("title") or "").strip()
+        published_at = parse_iso_datetime(ld.get("datePosted"))
+        if not (title and published_at):
+            continue
+        if published_at < cutoff:
+            continue
+
+        org = ld.get("hiringOrganization") or {}
+        company = str(org.get("name") or "Unknown").strip() if isinstance(org, dict) else str(org).strip()
+        slug = re.sub(r"[^a-z0-9]+", "-", company.lower()).strip("-") or hub_key
+
+        loc_default = {"jobsinblr": "Bengaluru, India", "hydjobs": "Hyderabad, India", "jobsinbombay": "Mumbai, India"}.get(
+            hub_key, "India"
+        )
+        loc_obj = ld.get("jobLocation")
+        loc_str = loc_default
+        if isinstance(loc_obj, dict):
+            addr = loc_obj.get("address") or {}
+            city = str(addr.get("addressLocality") or "").strip()
+            if city:
+                loc_str = f"{city}, India" if "india" not in city.lower() else city
+
+        description = strip_html(str(ld.get("description") or ""))
+        job_url = str(ld.get("url") or detail_url).strip()
+
+        results.append(
+            JobPosting(
+                job_id=f"jobsinblr:{hub_key}:{raw_id}",
+                ats="jobsinblr",
+                company=company,
+                slug=slug,
+                title=title,
+                location=loc_str,
+                url=job_url,
+                published_at=published_at,
+                description=description,
+            )
+        )
+
+    return results
+
+
 def fetch_global_public_feeds(max_age_hours: int = 48) -> List[JobPosting]:
-    """Fetch jobs across all global public multi-company tech feeds + optional Adzuna India API."""
+    """Fetch jobs across global public multi-company feeds, India city hubs (jobsinblr.in), and optional Adzuna India API."""
     session = requests.Session()
-    session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
+    session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json, text/html"})
     feeds = [
         ("Himalayas", lambda s: _fetch_himalayas(s)),
         ("Jobicy", lambda s: _fetch_jobicy(s)),
         ("Remotive", lambda s: _fetch_remotive(s)),
         ("RemoteOK", lambda s: _fetch_remoteok(s)),
+        ("India City Hubs (jobsinblr)", lambda s: _fetch_india_city_hubs(s, max_age_hours=max_age_hours)),
         ("Adzuna India", lambda s: _fetch_adzuna_india(s, max_age_hours=max_age_hours)),
     ]
     collected: List[JobPosting] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
         future_map = {executor.submit(fn, session): name for name, fn in feeds}
         for future in concurrent.futures.as_completed(future_map):
             name = future_map[future]

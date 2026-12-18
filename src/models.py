@@ -17,6 +17,7 @@ class JobPosting(BaseModel):
         "smartrecruiters",
         "workday",
         "adzuna",
+        "jobsinblr",
         "himalayas",
         "jobicy",
         "remotive",

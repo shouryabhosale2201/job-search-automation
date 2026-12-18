@@ -1,4 +1,19 @@
 {
-  "seen_ids": {},
-  "last_run_utc": null
+  "last_run_utc": "2026-12-18T07:59:17.658299+00:00",
+  "seen_ids": {
+    "himalayas:particle41:c4d46b004bde": {
+      "company": "Particle41",
+      "first_seen_utc": "2026-12-18T07:59:17.658299+00:00",
+      "location": "India",
+      "title": "AI Engineer",
+      "url": "https://himalayas.app/companies/particle41/jobs/ai-engineer?utm_source=api"
+    },
+    "smartrecruiters:BoschGroup:744000167808616": {
+      "company": "Bosch",
+      "first_seen_utc": "2026-12-18T07:59:17.658299+00:00",
+      "location": "bengaluru, , India",
+      "title": "ServiceNow AI Developer",
+      "url": "https://jobs.smartrecruiters.com/BoschGroup/744000167808616-servicenow-ai-developer?oga=true"
+    }
+  }
 }

@@ -216,12 +216,16 @@ def _validate_against_profile(result: TailoredResume, profile: CandidateProfile)
     return result.model_copy(update={"projects": normalized_projects})
 
 
+GEMINI_FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash-lite")
+
+
 def _call_gemini(user_prompt: str, model_name: Optional[str] = None) -> TailoredResume:
     """
     Isolated single-JD call using Google Gemini API (google-genai).
     Uses the Interactions API (client.interactions.create) when available in newer
     google-genai SDKs (Python 3.10+ / GitHub Actions), and falls back cleanly to
     client.models.generate_content on older SDKs (e.g. Python 3.9).
+    Automatically falls back across Flash models on transient 503/429 spikes.
     """
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -231,43 +235,63 @@ def _call_gemini(user_prompt: str, model_name: Optional[str] = None) -> Tailored
     from google.genai import types
 
     client = genai.Client(api_key=api_key)
-    model = model_name or os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+    primary_model = (model_name or os.getenv("GEMINI_MODEL", "gemini-3.8-flash")).strip()
+    candidate_models = [primary_model] + [m for m in GEMINI_FALLBACK_MODELS if m != primary_model]
 
-    if hasattr(client, "interactions"):
-        interaction = client.interactions.create(
-            model=model,
-            input=user_prompt,
-            system_instruction=SYSTEM_PROMPT,
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": TailoredResume.model_json_schema(),
-            },
-            generation_config={"temperature": 0.2},
-        )
-        raw_json = (getattr(interaction, "output_text", None) or "").strip()
-        if not raw_json:
-            raise RuntimeError("Gemini Interactions API returned an empty response.")
-        return TailoredResume.model_validate_json(raw_json)
+    last_error: Optional[Exception] = None
+    for idx, model in enumerate(candidate_models):
+        try:
+            if hasattr(client, "interactions"):
+                interaction = client.interactions.create(
+                    model=model,
+                    input=user_prompt,
+                    system_instruction=SYSTEM_PROMPT,
+                    response_format={
+                        "type": "text",
+                        "mime_type": "application/json",
+                        "schema": TailoredResume.model_json_schema(),
+                    },
+                    generation_config={"temperature": 0.2},
+                )
+                raw_json = (getattr(interaction, "output_text", None) or "").strip()
+                if not raw_json:
+                    raise RuntimeError(f"Gemini Interactions API ({model}) returned an empty response.")
+                return TailoredResume.model_validate_json(raw_json)
 
-    response = client.models.generate_content(
-        model=model,
-        contents=user_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            response_mime_type="application/json",
-            response_schema=TailoredResume,
-            temperature=0.2,
-        ),
-    )
+            response = client.models.generate_content(
+                model=model,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    response_mime_type="application/json",
+                    response_schema=TailoredResume,
+                    temperature=0.2,
+                ),
+            )
 
-    if getattr(response, "parsed", None) is not None and isinstance(response.parsed, TailoredResume):
-        return response.parsed
+            if getattr(response, "parsed", None) is not None and isinstance(response.parsed, TailoredResume):
+                return response.parsed
 
-    raw_json = (response.text or "").strip()
-    if not raw_json:
-        raise RuntimeError("Gemini returned an empty response.")
-    return TailoredResume.model_validate_json(raw_json)
+            raw_json = (response.text or "").strip()
+            if not raw_json:
+                raise RuntimeError(f"Gemini ({model}) returned an empty response.")
+            return TailoredResume.model_validate_json(raw_json)
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            err_str = str(exc)
+            is_transient = any(code in err_str for code in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED"))
+            if is_transient and idx + 1 < len(candidate_models):
+                logger.warning(
+                    "Gemini model '%s' hit transient error (%s); falling back to '%s'.",
+                    model,
+                    err_str.splitlines()[0][:120],
+                    candidate_models[idx + 1],
+                )
+                continue
+            raise
+
+    assert last_error is not None
+    raise last_error
 
 
 def _call_anthropic(user_prompt: str, model_name: Optional[str] = None) -> TailoredResume:

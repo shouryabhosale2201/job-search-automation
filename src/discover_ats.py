@@ -29,50 +29,19 @@ WORKDAY_URL_PATTERN = re.compile(
 # Non-company path segments to ignore
 IGNORED_SLUGS = {"embed", "jobs", "search", "careers", "apply", "api", "v1", "v0", "postings", "j", "login"}
 
-# 8 targeted queries across all 6 major public ATS platforms (16 credits/day -> ~156 days / >5 months free on Serper).
+# 10 clean free-tier-safe Serper queries (num=10, no tbs -> 1 credit each = 10 credits/day -> ~250 days free).
+# Freshness (48h) is enforced accurately when fetching the live JSON from every discovered ATS board.
 DISCOVERY_QUERIES: List[str] = [
-    # --- Dedicated India-Hub Queries ---
-    (
-        '(site:boards.greenhouse.io OR site:job-boards.greenhouse.io) '
-        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Mumbai" OR "India") '
-        '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
-    ),
-    (
-        'site:jobs.lever.co '
-        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Mumbai" OR "India") '
-        '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
-    ),
-    (
-        'site:jobs.ashbyhq.com '
-        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "Mumbai" OR "India") '
-        '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
-    ),
-    (
-        '(site:apply.workable.com OR site:jobs.smartrecruiters.com) '
-        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "India" OR "Remote") '
-        '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
-    ),
-    (
-        'site:myworkdayjobs.com '
-        '("Bengaluru" OR "Bangalore" OR "Pune" OR "Hyderabad" OR "India") '
-        '("Software Engineer" OR "Backend Engineer" OR "Full Stack" OR "AI Engineer")'
-    ),
-    # --- Dedicated Global Remote & AI/Agent Queries ---
-    (
-        '(site:boards.greenhouse.io OR site:job-boards.greenhouse.io) '
-        '("Remote" OR "Anywhere" OR "APAC") '
-        '("AI Engineer" OR "LLM" OR "MCP" OR "Node.js" OR "Python" OR "Software Engineer")'
-    ),
-    (
-        'site:jobs.lever.co '
-        '("Remote" OR "Anywhere" OR "APAC") '
-        '("AI Engineer" OR "LLM" OR "MCP" OR "Node.js" OR "Python" OR "Software Engineer")'
-    ),
-    (
-        'site:jobs.ashbyhq.com '
-        '("Remote" OR "Anywhere" OR "APAC") '
-        '("AI Engineer" OR "LLM" OR "MCP" OR "Node.js" OR "Python" OR "Software Engineer")'
-    ),
+    "site:boards.greenhouse.io Bengaluru Software Engineer",
+    "site:boards.greenhouse.io Pune Software Engineer",
+    "site:job-boards.greenhouse.io India AI Engineer",
+    "site:jobs.lever.co India Software Engineer",
+    "site:jobs.lever.co Bengaluru Backend Engineer",
+    "site:jobs.ashbyhq.com India AI Engineer",
+    "site:jobs.ashbyhq.com Remote Software Engineer",
+    "site:apply.workable.com India Software Engineer",
+    "site:jobs.smartrecruiters.com India Software Engineer",
+    "site:myworkdayjobs.com Pune Software Engineer",
 ]
 
 
@@ -93,27 +62,19 @@ def extract_ats_slug_from_url(url: str) -> Tuple[str, str]:
     return "", ""
 
 
-def _build_tbs_param(max_age_hours: int) -> str:
-    """Map lookback hours to Google search recency parameter."""
-    if max_age_hours <= 24:
-        return "qdr:d"
-    if max_age_hours <= 168:
-        return "qdr:w"
-    return "qdr:m"
-
-
 def discover_live_ats_companies(
     existing_keys: Set[Tuple[str, str]],
     max_age_hours: int = 48,
-    max_results_per_query: int = 100,
-    max_discovered_boards: int = 80,
+    max_results_per_query: int = 10,
+    max_discovered_boards: int = 60,
 ) -> List[Dict[str, str]]:
     """
     Search across ALL public Greenhouse, Lever, Ashby, Workable, SmartRecruiters, and Workday
-    boards on the web using Serper.dev Google Search API (optional via SERPER_API_KEY).
+    boards on the web using Serper.dev Google Search API (free-tier compatible: num=10, 1 credit/query).
 
     Returns newly discovered company entries [{name, ats, slug}] not already in companies.yaml.
     """
+    _ = max_age_hours  # Exact recency is enforced against each board's live ATS JSON timestamps
     api_key = os.getenv("SERPER_API_KEY", "").strip()
     if not api_key:
         logger.info("SERPER_API_KEY not set; skipping web-wide ATS board discovery.")
@@ -121,7 +82,6 @@ def discover_live_ats_companies(
 
     seen: Set[Tuple[str, str]] = set(existing_keys)
     discovered: List[Dict[str, str]] = []
-    tbs = _build_tbs_param(max_age_hours)
 
     headers = {
         "X-API-KEY": api_key,
@@ -135,13 +95,13 @@ def discover_live_ats_companies(
             resp = requests.post(
                 SERPER_ENDPOINT,
                 headers=headers,
-                json={"q": query, "num": max_results_per_query, "tbs": tbs},
+                json={"q": query, "num": min(10, max_results_per_query)},
                 timeout=REQUEST_TIMEOUT,
             )
             resp.raise_for_status()
             payload = resp.json()
         except requests.RequestException as exc:
-            logger.warning("Serper ATS discovery query failed: %s", exc)
+            logger.warning("Serper ATS discovery query failed (%s): %s", query, exc)
             continue
 
         for item in payload.get("organic", []):

@@ -1,12 +1,47 @@
 {
-  "last_run_utc": "2026-12-18T07:59:17.658299+00:00",
+  "last_run_utc": "2026-12-19T07:49:03.506212+00:00",
   "seen_ids": {
+    "himalayas:micro1:7f4c44dab47c": {
+      "company": "micro1",
+      "first_seen_utc": "2026-12-19T07:49:03.506212+00:00",
+      "location": "Remote (Global)",
+      "title": "Backend Engineer",
+      "url": "https://himalayas.app/companies/micro1/jobs/backend-engineer-958846511?utm_source=api"
+    },
     "himalayas:particle41:c4d46b004bde": {
       "company": "Particle41",
       "first_seen_utc": "2026-12-18T07:59:17.658299+00:00",
       "location": "India",
       "title": "AI Engineer",
       "url": "https://himalayas.app/companies/particle41/jobs/ai-engineer?utm_source=api"
+    },
+    "jobicy:supabase:153449": {
+      "company": "Supabase",
+      "first_seen_utc": "2026-12-19T07:49:03.506212+00:00",
+      "location": "Anywhere",
+      "title": "Software Engineer - Auth",
+      "url": "https://jobicy.com/jobs/153449-software-engineer-auth"
+    },
+    "jobsinblr:jobsinblr:26504169": {
+      "company": "Barclays",
+      "first_seen_utc": "2026-12-19T07:49:03.506212+00:00",
+      "location": "Bengaluru, India",
+      "title": "Gen AI Engineer",
+      "url": "https://jobsinblr.in/job/26504169/gen-ai-engineer"
+    },
+    "jobsinblr:jobsinblr:26571318": {
+      "company": "ASTRA",
+      "first_seen_utc": "2026-12-19T07:49:03.506212+00:00",
+      "location": "Bengaluru, India",
+      "title": "AI Engineer",
+      "url": "https://jobsinblr.in/job/26571318/ai-engineer"
+    },
+    "jobsinblr:jobsinblr:26573185": {
+      "company": "Infilect",
+      "first_seen_utc": "2026-12-19T07:49:03.506212+00:00",
+      "location": "Bengaluru, India",
+      "title": "AI Engineer - Contract 1 Year",
+      "url": "https://jobsinblr.in/job/26573185/ai-engineer-contract-1-year"
     },
     "smartrecruiters:BoschGroup:744000167808616": {
       "company": "Bosch",

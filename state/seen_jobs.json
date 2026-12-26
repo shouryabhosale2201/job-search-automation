@@ -1,5 +1,5 @@
 {
-  "last_run_utc": "2026-12-25T09:05:58.662014+00:00",
+  "last_run_utc": "2026-12-26T08:35:32.868901+00:00",
   "seen_ids": {
     "himalayas:micro1:7f4c44dab47c": {
       "company": "micro1",
@@ -56,6 +56,13 @@
       "location": "Bengaluru, India",
       "title": "Software Engineer",
       "url": "https://jobsinblr.in/job/26985341/software-engineer"
+    },
+    "jobsinblr:jobsinblr:26986422": {
+      "company": "Foiwe Info Global Solution",
+      "first_seen_utc": "2026-12-26T08:35:32.868901+00:00",
+      "location": "Bengaluru, India",
+      "title": "Full-Stack Developer",
+      "url": "https://jobsinblr.in/job/26986422/full-stack-developer"
     },
     "jobsinblr:jobsinblr:26992612": {
       "company": "Motorola Solutions",

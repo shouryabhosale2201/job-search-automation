@@ -1,6 +1,13 @@
 {
-  "last_run_utc": "2026-12-26T08:35:32.868901+00:00",
+  "last_run_utc": "2026-12-27T08:44:47.299184+00:00",
   "seen_ids": {
+    "himalayas:mercor:4df916c19a1d": {
+      "company": "Mercor",
+      "first_seen_utc": "2026-12-27T08:44:47.299184+00:00",
+      "location": "Albania / Algeria / Angola / Antigua and Barbuda / Argentina / Australia / Austria / Bahrain / Bangladesh / Belgium / Benin / Bolivia / Bosnia and Herzegovina / Botswana / Brazil / Brunei Darussalam / Bulgaria / Canada / Chile / Colombia / Costa Rica / Croatia / Cyprus / Czechia / C\u00f4te d'Ivoire / Denmark / Dominican Republic / Ecuador / Egypt / El Salvador / Estonia / Finland / France / Gabon / Gambia / Germany / Ghana / Greece / Guatemala / Guyana / Hungary / Iceland / India / Indonesia / Ireland / Israel / Italy / Jamaica / Japan / Jordan / Kuwait / Lao People's Democratic Republic / Latvia / Lithuania / Luxembourg / Madagascar / Malaysia / Malta / Mauritius / Mexico / Monaco / Mongolia / Morocco / Mozambique / Namibia / Nepal / Netherlands / New Zealand / Nigeria / North Macedonia / Norway / Oman / Panama / Paraguay / Peru / Philippines / Poland / Portugal / Qatar / Romania / Rwanda / Saint Lucia / San Marino / Saudi Arabia / Senegal / Serbia / Singapore / Slovakia / Slovenia / South Africa / South Korea / Spain / Sri Lanka / Sweden / Switzerland / Taiwan / Tanzania / Thailand / Trinidad and Tobago / Tunisia / Turkey / United Arab Emirates / United Kingdom / United States / Uruguay / Uzbekistan / Vietnam",
+      "title": "Backend Engineer - AI Coding Agent",
+      "url": "https://himalayas.app/companies/mercor/jobs/backend-engineer-ai-coding-agent?utm_source=api"
+    },
     "himalayas:micro1:7f4c44dab47c": {
       "company": "micro1",
       "first_seen_utc": "2026-12-19T07:49:03.506212+00:00",
@@ -70,6 +77,20 @@
       "location": "Bengaluru, India",
       "title": "Software Engineer",
       "url": "https://jobsinblr.in/job/26992612/software-engineer"
+    },
+    "jobsinblr:jobsinblr:27056708": {
+      "company": "BNP Paribas",
+      "first_seen_utc": "2026-12-27T08:44:47.299184+00:00",
+      "location": "Bengaluru, India",
+      "title": "Java Fullstack Developer",
+      "url": "https://jobsinblr.in/job/27056708/java-fullstack-developer"
+    },
+    "remoteok:skycell-ag:1139530": {
+      "company": "SkyCell AG",
+      "first_seen_utc": "2026-12-27T08:44:47.299184+00:00",
+      "location": "Remote (Global)",
+      "title": "Full Stack Software Engineer",
+      "url": "https://remoteOK.com/remote-jobs/remote-full-stack-software-engineer-skycell-ag-1139530"
     },
     "smartrecruiters:BoschGroup:744000167808616": {
       "company": "Bosch",

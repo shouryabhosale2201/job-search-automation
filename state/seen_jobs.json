@@ -1,5 +1,5 @@
 {
-  "last_run_utc": "2026-12-27T08:44:47.299184+00:00",
+  "last_run_utc": "2026-12-31T09:20:06.963830+00:00",
   "seen_ids": {
     "himalayas:mercor:4df916c19a1d": {
       "company": "Mercor",
@@ -84,6 +84,13 @@
       "location": "Bengaluru, India",
       "title": "Java Fullstack Developer",
       "url": "https://jobsinblr.in/job/27056708/java-fullstack-developer"
+    },
+    "jobsinblr:jobsinblr:27364860": {
+      "company": "Datacon Technologies",
+      "first_seen_utc": "2026-12-31T09:20:06.963830+00:00",
+      "location": "Bengaluru, India",
+      "title": "Generative AI Engineer",
+      "url": "https://jobsinblr.in/job/27364860/generative-ai-engineer"
     },
     "remoteok:skycell-ag:1139530": {
       "company": "SkyCell AG",

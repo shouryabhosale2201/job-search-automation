@@ -1,5 +1,5 @@
 {
-  "last_run_utc": "2026-12-31T09:20:06.963830+00:00",
+  "last_run_utc": "2027-01-01T09:37:46.235035+00:00",
   "seen_ids": {
     "himalayas:mercor:4df916c19a1d": {
       "company": "Mercor",
@@ -28,6 +28,20 @@
       "location": "Anywhere",
       "title": "Software Engineer - Auth",
       "url": "https://jobicy.com/jobs/153449-software-engineer-auth"
+    },
+    "jobicy:win-home-inspection:173681": {
+      "company": "WIN Home Inspection",
+      "first_seen_utc": "2027-01-01T09:37:46.235035+00:00",
+      "location": "APAC",
+      "title": "Software Engineer- Agentic AI & Integrations",
+      "url": "https://jobicy.com/jobs/173681-software-engineer-agentic-ai-integrations-2"
+    },
+    "jobsinblr:hydjobs:27365080": {
+      "company": "Tezo",
+      "first_seen_utc": "2027-01-01T09:37:46.235035+00:00",
+      "location": "Hyderabad, India",
+      "title": "Generative AI Engineer",
+      "url": "https://hydjobs.in/job/27365080/generative-ai-engineer"
     },
     "jobsinblr:jobsinblr:26504169": {
       "company": "Barclays",
@@ -105,6 +119,20 @@
       "location": "bengaluru, , India",
       "title": "ServiceNow AI Developer",
       "url": "https://jobs.smartrecruiters.com/BoschGroup/744000167808616-servicenow-ai-developer?oga=true"
+    },
+    "workable:weekday-1:301C22CC1A": {
+      "company": "Weekday 1",
+      "first_seen_utc": "2027-01-01T09:37:46.235035+00:00",
+      "location": "Delhi, Delhi, India",
+      "title": "AI Engineer",
+      "url": "https://apply.workable.com/j/301C22CC1A"
+    },
+    "workday:cisco:2033880": {
+      "company": "Cisco",
+      "first_seen_utc": "2027-01-01T09:37:46.235035+00:00",
+      "location": "Bangalore, India",
+      "title": "Software Engineer \u2013 AI/ML",
+      "url": "https://cisco.wd5.myworkdayjobs.com/Cisco_Careers/job/Bangalore-India/Software-Engineer---AI-ML_2033880"
     }
   }
 }

@@ -1,5 +1,5 @@
 {
-  "last_run_utc": "2027-01-01T09:37:46.235035+00:00",
+  "last_run_utc": "2027-01-02T09:02:05.106105+00:00",
   "seen_ids": {
     "himalayas:mercor:4df916c19a1d": {
       "company": "Mercor",
@@ -119,6 +119,13 @@
       "location": "bengaluru, , India",
       "title": "ServiceNow AI Developer",
       "url": "https://jobs.smartrecruiters.com/BoschGroup/744000167808616-servicenow-ai-developer?oga=true"
+    },
+    "workable:weekday-1:196166A662": {
+      "company": "Weekday 1",
+      "first_seen_utc": "2027-01-02T09:02:05.106105+00:00",
+      "location": "Delhi, Delhi, India",
+      "title": "Forward Deployed Engineer",
+      "url": "https://apply.workable.com/j/196166A662"
     },
     "workable:weekday-1:301C22CC1A": {
       "company": "Weekday 1",
